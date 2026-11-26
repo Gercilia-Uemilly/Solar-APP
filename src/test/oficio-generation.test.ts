@@ -28,6 +28,7 @@ function getNomeOrgaoForSecretaria(s: string): string {
     'DMAE': 'Departamento Municipal de Água e Esgoto',
     'ARESAN': 'Agência de Regulação dos Serviços de Saneamento Básico de Uberlândia',
     'FUTEL': 'Fundação Uberlandense do Turismo, Esporte e Lazer',
+    'Infraestrutura': 'Secretaria Municipal de Infraestrutura Urbana',
     'IPREMU': 'Instituto de Previdência dos Servidores Públicos do Município de Uberlândia',
     'EMAM': 'Empresa Municipal de Apoio e Manutenção',
     'FERUB': 'Fundação de Excelência Rural de Uberlândia',
@@ -79,7 +80,7 @@ describe("getNomeOrgaoForSecretaria", () => {
   it("should prefix 'Secretaria Municipal de' for regular departments", () => {
     expect(getNomeOrgaoForSecretaria('Saúde')).toBe('Secretaria Municipal de Saúde');
     expect(getNomeOrgaoForSecretaria('Educação')).toBe('Secretaria Municipal de Educação');
-    expect(getNomeOrgaoForSecretaria('Infraestrutura')).toBe('Secretaria Municipal de Infraestrutura');
+    expect(getNomeOrgaoForSecretaria('Infraestrutura')).toBe('Secretaria Municipal de Infraestrutura Urbana');
   });
 });
 

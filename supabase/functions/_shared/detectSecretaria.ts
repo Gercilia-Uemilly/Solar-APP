@@ -2,8 +2,8 @@
 // operador/Agente JR não informou um destinatário conhecido.
 
 const SECRETARIA_MAP: Record<string, string[]> = {
-  "Serviços Urbanos": ["capina","roçagem","limpeza","poda","árvore","iluminação","poste","lâmpada","coleta","lixo","entulho","bueiro","calçada","praça","parque","buraco","tapa-buraco","tapa buraco"],
-  "Infraestrutura": ["erosão","obra","ponte","viaduto","estrada","recapeamento","recapear","asfalto","asfáltico","asfáltica","pavimentação","pavimentar"],
+  "Serviços Urbanos": ["capina","roçagem","limpeza","matagal","terreno baldio","poda","árvore","iluminação","poste","lâmpada","coleta","lixo","entulho","bueiro","calçada","praça","parque","buraco","tapa-buraco","tapa buraco"],
+  "Infraestrutura": ["nivelamento","manutenção de via","manutenção de vias","leito carroçável","reparo na pista","erosão","obra","ponte","viaduto","estrada","recapeamento","recapear","asfalto","asfáltico","asfáltica","pavimentação","pavimentar"],
   "Saúde": ["saúde","UBS","hospital","posto de saúde","médico","dengue","fumacê","vacina","ambulância","SAMU","UPA"],
   "Trânsito e Transportes (SETTRAN)": ["trânsito","semáforo","sinalização","faixa de pedestre","lombada","quebra-mola","quebra mola","redutor de velocidade","ônibus","transporte"],
   "Gestão Ambiental e Sustentabilidade": ["meio ambiente","ambiental","desmatamento","queimada","poluição","córrego","nascente"],
@@ -14,12 +14,18 @@ const SECRETARIA_MAP: Record<string, string[]> = {
   "Habitação": ["habitação","moradia","conjunto habitacional","regularização fundiária","terreno"],
   "Cultura e Turismo": ["cultura","turismo","evento","teatro","museu","patrimônio histórico"],
   "Juventude": ["esporte","lazer","quadra","campo","ginásio","piscina","juventude"],
+  "Segurança Integrada": ["segurança integrada","segurança pública","policiamento","rondas","medidas de segurança","insegurança","assalto","furto","vandalismo"],
+  "Polícia Militar (PMMG)": ["PMMG","Polícia Militar","Batalhão da Polícia"],
 };
 
 // Termos que decidem sozinhos, antes da contagem de palavras.
 const REGRAS_FORTES: { secretaria: string; termos: string[] }[] = [
-  // Recapeamento/asfalto é da Infraestrutura, mesmo que o texto cite calçada, limpeza etc.
-  { secretaria: "Infraestrutura", termos: ["recape", "recapea", "asfaltic", "pavimentac", "pavimentar"] },
+  // Contexto e providência prevalecem sobre referências laterais (escola, córrego etc.).
+  { secretaria: "Polícia Militar (PMMG)", termos: ["pmmg", "policia militar", "batalhao da policia"] },
+  { secretaria: "Serviços Urbanos", termos: ["terreno baldio", "matagal", "calcada", "passeio publico"] },
+  { secretaria: "DMAE", termos: ["dmae", "vazamento de agua", "rede de esgoto", "falta de agua"] },
+  // Recapeamento/asfalto e manutenção viária são da Infraestrutura.
+  { secretaria: "Infraestrutura", termos: ["recape", "recapea", "asfaltic", "pavimentac", "pavimentar", "nivelamento", "manutencao de via", "leito carrocavel", "reparo na pista"] },
 ];
 
 const semAcento = (t: string) =>

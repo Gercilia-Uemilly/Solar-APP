@@ -44,13 +44,31 @@ const statusOptions = ["Rascunho", "Salvo", "Exportado", "Enviado", "Respondido"
 // Secretaria options now come from centralized config
 // imported via oficioUtils: LISTA_SECRETARIAS, getDestinatario, getVocativo
 
+interface DocumentoPlanejadoIA {
+  orgao: string;
+  assunto: string;
+  providencia: string;
+  justificativa: string;
+}
+
 interface AIResult {
-  oficio: string;
-  resposta_cidadao: string;
-  secretaria_identificada: string;
-  tipo_demanda: string;
-  urgencia: string;
+  oficio?: string;
+  text?: string;
+  resposta_cidadao?: string;
+  secretaria_identificada?: string;
+  tipo_demanda?: string;
+  urgencia?: string;
   sugestoes_melhoria: string[];
+  decisao?: "apto" | "rascunho" | "bloqueado";
+  pendencias?: string[];
+  documentos?: DocumentoPlanejadoIA[];
+  analise?: {
+    problema?: string;
+    providencia?: string;
+    servico_publico?: string;
+    orgao?: string;
+    justificativa?: string;
+  };
 }
 
 // OficioRow imported from oficioUtils
@@ -688,8 +706,18 @@ export default function Oficios() {
         },
       });
       if (error) throw error;
-      if (!data || (!data.oficio && !data.text)) throw new Error("Sem resposta da IA. Tente novamente.");
+      if (!data) throw new Error("Sem resposta da IA. Tente novamente.");
       setAiResult(data);
+      if (data.decisao === "bloqueado" || (!data.oficio && !data.text)) {
+        setFormTab("dados");
+        toast({
+          title: data.documentos?.length > 1 ? "Separe em dois ofícios" : "Complemente antes de gerar",
+          description: data.pendencias?.join(" ") || "Revise a classificação e os dados essenciais.",
+          variant: "destructive",
+          duration: 9000,
+        });
+        return;
+      }
       let oficioText = data.oficio || data.text || "";
       // outra cidade: órgão escolhido ou sugerido pelo roteamento (assunto que a IA achou) + encaminhamento com o nome dele
       const orgaoFinal = !outraCidade ? null : orgaoSelecionado
@@ -715,7 +743,10 @@ export default function Oficios() {
         setCargoDestinatario(dest);
       }
       setFormTab("preview");
-      toast({ title: "Ofício gerado!", description: "Revise o texto na aba Visualizar." });
+      toast({
+        title: data.decisao === "rascunho" ? "Rascunho gerado — revise os alertas" : "Ofício gerado!",
+        description: data.decisao === "rascunho" ? data.pendencias?.join(" ") || "Confira a análise antes de salvar." : "Revise o texto na aba Visualizar.",
+      });
       if (outraCidade && !orgaoFinal) {
         toast({ title: `Escolha o órgão de ${cidade}`, description: "Não achei o órgão pelo assunto. Escolha na aba Dados.", variant: "destructive" });
       }
@@ -1819,6 +1850,40 @@ export default function Oficios() {
                   className="bg-card border-border min-h-[120px]"
                 />
                 <p className="text-[10px] text-muted-foreground mt-0.5">💡 Insira um texto institucional pronto ou um comando direto descrevendo a demanda. A IA reescreverá em padrão institucional — ou use as opções abaixo para manter o texto original.</p>
+
+                {aiResult?.analise && (
+                  <section aria-live="polite" className="mt-3 space-y-2 rounded-md border border-border bg-muted/40 p-3 text-xs">
+                    <div className="flex items-center gap-2 font-medium text-foreground">
+                      {aiResult.decisao === "bloqueado" ? <AlertTriangle size={14} className="text-destructive" /> : <CheckCircle2 size={14} className="text-primary" />}
+                      Análise da solicitação
+                    </div>
+                    {aiResult.analise.orgao && <p><span className="text-muted-foreground">Órgão:</span> <strong>{aiResult.analise.orgao}</strong></p>}
+                    {aiResult.analise.justificativa && <p className="text-muted-foreground">{aiResult.analise.justificativa}</p>}
+                    {!!aiResult.pendencias?.length && (
+                      <ul className="list-disc space-y-1 pl-4 text-destructive">
+                        {aiResult.pendencias.map((pendencia, indice) => <li key={indice}>{pendencia}</li>)}
+                      </ul>
+                    )}
+                    {!!aiResult.documentos?.length && (
+                      <div className="space-y-2 pt-1">
+                        <p className="font-medium text-foreground">Prepare cada documento separadamente; a decisão final continua com você.</p>
+                        {aiResult.documentos.map((documento, indice) => (
+                          <div key={`${documento.orgao}-${indice}`} className="rounded border border-border bg-card p-2">
+                            <p className="font-medium text-foreground">{indice + 1}. {documento.orgao}</p>
+                            <p className="text-muted-foreground">{documento.providencia}</p>
+                            <Button type="button" size="sm" variant="outline" className="mt-2" onClick={() => {
+                              setSecretaria(documento.orgao);
+                              setAssunto(documento.assunto);
+                              setDescricao([documento.providencia, enderecoCompleto || localDemanda, bairro].filter(Boolean).join(" — "));
+                              setAiResult(null);
+                              toast({ title: `Pedido ${indice + 1} preparado`, description: "Revise os dados e clique em Gerar Texto com IA. Salve este antes de preparar o próximo em um novo ofício." });
+                            }}>Preparar pedido {indice + 1}</Button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </section>
+                )}
 
                 <div className="flex flex-wrap gap-2 mt-2" data-file-upload data-file-upload-disabled={importandoArquivo} tabIndex={0}>
                   <Button type="button" variant="outline" size="sm" onClick={handleUsarTextoExato} className="border-border">

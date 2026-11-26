@@ -881,6 +881,10 @@ export default function BancoInformacoes() {
     try {
       const { data, error } = await supabase.functions.invoke("generate-oficio", { body: { assunto: entry.titulo, destinatario: entry.orgao || "", descricao: entry.descricao || entry.titulo, tipo: "Solicitação", bairro: entry.bairro || "", prioridade: "Normal" } });
       if (error) throw error;
+      if (data.decisao === "bloqueado" || (!data.resposta_cidadao && !data.oficio)) {
+        toast({ title: "Complemente os dados antes de gerar", description: data.pendencias?.join(" ") || "Revise o órgão competente.", variant: "destructive" });
+        return;
+      }
       setScriptContent(data.resposta_cidadao || data.oficio || "");
     } catch (err: any) {
       toast({ title: "Erro ao gerar conteúdo", description: err.message, variant: "destructive" });

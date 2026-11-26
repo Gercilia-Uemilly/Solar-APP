@@ -67,7 +67,7 @@ export const SECRETARIAS_CONFIG: Record<string, SecretariaConfig> = {
     vocativo: 'Excelentíssimo(a) Senhor(a) Secretário(a),'
   },
   'Infraestrutura': {
-    destinatario: 'Ilmo(a). Sr(a). Secretário(a) Municipal de Infraestrutura',
+    destinatario: 'Ilmo(a). Sr(a). Secretário(a) Municipal de Infraestrutura Urbana',
     vocativo: 'Excelentíssimo(a) Senhor(a) Secretário(a),'
   },
   'Juventude': {

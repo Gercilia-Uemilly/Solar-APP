@@ -2,7 +2,7 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { callGemini, toGeminiMessages } from "../_shared/gemini.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { resolverChaveSecretaria } from "../_shared/oficioUtils.ts";
-import { detectSecretaria } from "../_shared/detectSecretaria.ts";
+import { analisarDemandaLocal, criarPromptAnaliseSemantica, removerRegistroTecnicoInterno, validarAnaliseSemantica, type AnaliseDemanda } from "../_shared/analisarDemanda.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -53,6 +53,8 @@ function getNomeOrgaoForSecretaria(s: string): string {
     'DMAE': 'Departamento Municipal de Água e Esgoto',
     'ARESAN': 'Agência de Regulação dos Serviços de Saneamento Básico de Uberlândia',
     'FUTEL': 'Fundação Uberlandense do Turismo, Esporte e Lazer',
+    'Infraestrutura': 'Secretaria Municipal de Infraestrutura Urbana',
+    'Infraestrutura Urbana': 'Secretaria Municipal de Infraestrutura Urbana',
     'IPREMU': 'Instituto de Previdência dos Servidores Públicos do Município de Uberlândia',
     'EMAM': 'Empresa Municipal de Apoio e Manutenção',
     'FERUB': 'Fundação de Excelência Rural de Uberlândia',
@@ -219,11 +221,46 @@ serve(async (req) => {
     const datasOriginais = extrairDatas(`${descricao || ""} ${assunto || ""} ${local || ""}`);
 
     const tipoNormalizado = typeof tipo === "string" ? tipo.trim() : "";
-    const tipoValidoComoSecretaria = tipoNormalizado && !["solicitação", "reclamação", "requerimento"].includes(tipoNormalizado.toLowerCase());
-    // O destinatário informado (operador ou Agente JR) define o órgão do encerramento.
-    // Palavras-chave só entram quando o destinatário não é um órgão conhecido.
+    const tipoValidoComoSecretaria = Boolean(tipoNormalizado && !["solicitação", "reclamação", "requerimento"].includes(tipoNormalizado.toLowerCase()));
     const secretariaDoDestinatario = resolverChaveSecretaria(typeof destinatario === "string" ? destinatario : "");
-    const secretariaDetectada = (tipoValidoComoSecretaria ? tipoNormalizado : "") || secretariaDoDestinatario || detectSecretaria(textoCompleto) || "Serviços Urbanos";
+    const entradaAnalise = { assunto, destinatario, descricao: descricaoLimpa, solicitante, bairro, local, secretaria: tipoValidoComoSecretaria ? tipoNormalizado : "" };
+    let analise: AnaliseDemanda = analisarDemandaLocal(entradaAnalise);
+    const orgaoValidado = Boolean((tipoValidoComoSecretaria && tipoNormalizado) || secretariaDoDestinatario);
+    const pendenciaEssencialLocal = analise.pendencias.some(p => !p.startsWith("Não foi possível confirmar"));
+
+    // Sem escolha humana/Jr válida, a IA faz uma classificação semântica separada
+    // da redação. Nunca usa Serviços Urbanos como escape silencioso.
+    if (!orgaoValidado && !pendenciaEssencialLocal) {
+      try {
+        const analiseMessages = toGeminiMessages(
+          "Você valida competência administrativa e dados mínimos. Seja conservador e retorne somente JSON.",
+          criarPromptAnaliseSemantica(entradaAnalise, analise),
+        );
+        const resultadoAnalise = await callGemini({ model: "gpt-5.5", systemInstruction: analiseMessages.systemInstruction, messages: analiseMessages.messages });
+        const textoAnalise = (resultadoAnalise.text || "").replace(/```json/g, "").replace(/```/g, "").trim();
+        analise = validarAnaliseSemantica(JSON.parse(textoAnalise), analise, entradaAnalise);
+      } catch (e) {
+        console.error("[generate-oficio] Falha na validação semântica:", e);
+        analise = {
+          ...analise,
+          orgao: "",
+          decisao: "bloqueado",
+          pendencias: [...new Set([...analise.pendencias, "Não foi possível validar a competência agora. Selecione o órgão manualmente ou tente novamente antes de gerar."])],
+        };
+      }
+    }
+
+    if (analise.decisao === "bloqueado" || !analise.orgao) {
+      return new Response(JSON.stringify({
+        decisao: "bloqueado",
+        analise,
+        pendencias: analise.pendencias,
+        documentos: analise.documentos,
+        sugestoes_melhoria: analise.pendencias,
+      }), { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+    }
+
+    const secretariaDetectada = analise.orgao;
     const nomeOrgao = getNomeOrgaoForSecretaria(secretariaDetectada);
     const vocativo = getVocativoForSecretaria(secretariaDetectada);
     // "do" for masculine nouns; "da" for feminine
@@ -251,7 +288,7 @@ ${ehMudancaDirecao ? `\n${TEMPLATE_MUDANCA_DIRECAO}\n` : ''}
 ═══ REGRAS CRÍTICAS NÃO NEGOCIÁVEIS ═══
 1. NUNCA usar linguagem coloquial, gírias ou tom de conversa.
 2. NUNCA copiar frases literais do usuário — sempre reescrever em linguagem institucional.
-3. NUNCA mencionar o solicitante (não citar nome, "morador X disse", "a senhora fulana", etc).
+3. NÃO identifique o solicitante/demandante no corpo. Exceção: identifique paciente ou pessoa atendida somente quando indispensável à providência e expressamente informado na solicitação.
 4. NUNCA repetir bairro, endereço ou logradouro — cada informação aparece UMA ÚNICA vez, somente no §1.
 5. NUNCA inventar dados, nomes, números de casa, estatísticas, datas ou fatos não fornecidos. Se algo não foi mencionado no CONTEÚDO RECEBIDO ou nos campos estruturados, NÃO ESCREVA. Prefira omitir a inventar.
 6. NUNCA fugir da estrutura de 4 parágrafos.
@@ -262,6 +299,7 @@ ${ehMudancaDirecao ? `\n${TEMPLATE_MUDANCA_DIRECAO}\n` : ''}
 11. NUNCA mude o TEMA/ASSUNTO do CONTEÚDO RECEBIDO. Se o operador descreveu "acidente de trânsito", o ofício trata de acidente de trânsito — não de travessia de pedestres, fluxo intenso, semáforo, iluminação ou qualquer outro tema que NÃO tenha sido citado. É PROIBIDO substituir o problema descrito por um problema "parecido" do mesmo bairro/rua.
 12. NUNCA acrescente causas, agravantes, estatísticas ("fluxo alto", "horário de pico", "grande número de pedestres", "escolas próximas", "idosos", "crianças") que NÃO estejam explicitamente no CONTEÚDO RECEBIDO.
 13. Se o CONTEÚDO RECEBIDO for curto ou pouco detalhado, escreva um ofício também curto e fiel — NUNCA preencha espaço com fatos inventados.
+14. NUNCA inclua data/hora de registro técnico, horário de atendimento, logs ou metadados de processamento (ex.: "em registro datado de..., às..."). Datas de fatos relevantes relatados pelo cidadão podem ser preservadas.
 
 ═══ ESTRUTURA OBRIGATÓRIA — EXATAMENTE 4 PARÁGRAFOS + CONCLUSÃO FIXA ═══
 §1 (INTRODUÇÃO COM SOLICITAÇÃO): Iniciar com "Este parlamentar, no uso de suas prerrogativas legais e regimentais, vem respeitosamente solicitar...". Citar a ação, o local (rua + número quando informado) e o bairro UMA ÚNICA VEZ. Quando houver número de logradouro, escreva no formato "Rua XXX, nº NNNN". Destacar com <strong> o tipo de serviço, a rua (com número) e o bairro.
@@ -281,7 +319,7 @@ Resumido e objetivo. Prioridade: tipo de ação > rua > bairro. Inclua o bairro 
 PROIBIDO escrever "Bairro não informado", "bairro a definir", "[BAIRRO]" ou qualquer marcador equivalente — no assunto OU no corpo. Se o bairro não foi informado, simplesmente OMITA a menção ao bairro em todo o documento.
 
 ═══ FIDELIDADE ÀS INFORMAÇÕES RECEBIDAS ═══
-Todas as informações concretas presentes no CONTEÚDO RECEBIDO (locais, datas, números, nomes, pedidos, queixas) DEVEM aparecer no ofício. É PROIBIDO descartar a informação principal do relato para deixar o texto mais curto ou mais elegante. Antes de finalizar, confira mentalmente item por item do conteúdo recebido e garanta que nenhum foi omitido.
+Todas as informações concretas e pertinentes presentes no CONTEÚDO RECEBIDO (locais, datas de fatos, números, nomes necessários, pedidos, queixas) DEVEM aparecer no ofício. Metadados técnicos e horários de registro NÃO são informações pertinentes. É PROIBIDO descartar a informação principal do relato para deixar o texto mais curto ou mais elegante. Antes de finalizar, confira mentalmente item por item do conteúdo recebido e garanta que nenhum foi omitido.
 
 ═══ TRATAMENTO DE ENTRADAS RUINS ═══
 Se a entrada for curta, confusa, coloquial ou em formato de comando: interpretar a intenção, completar de forma coerente e reescrever em linguagem institucional formal. Nunca reproduzir texto original como está.
@@ -302,7 +340,7 @@ ASSUNTO: ${assunto || "Gerar automaticamente"}
 
 ENCAMINHAMENTO FIXO (use LITERALMENTE como §5 e §6, em 2 tags <p> separadas): "${conclusaoEncaminhamento}"
 
-Gere o ofício completo com EXATAMENTE 4 parágrafos institucionais + 2 parágrafos do encaminhamento fixo. NÃO mencione solicitante. NÃO repita bairro/endereço fora do §1. NÃO invente dados não fornecidos. ${numeroLogradouro ? `O número "${numeroLogradouro}" DEVE aparecer no §1.` : ""} Retorne apenas JSON válido.`;
+Gere o ofício completo com EXATAMENTE 4 parágrafos institucionais + 2 parágrafos do encaminhamento fixo. NÃO identifique o demandante; identifique paciente somente quando necessário e informado. NÃO repita bairro/endereço fora do §1. NÃO invente dados não fornecidos. ${numeroLogradouro ? `O número "${numeroLogradouro}" DEVE aparecer no §1.` : ""} Retorne apenas JSON válido.`;
 
     const { systemInstruction, messages } = toGeminiMessages(SYSTEM_PROMPT, userPrompt);
     // gpt-5.5: modelo mais atual, reduz alucinação e melhora fidelidade ao CONTEÚDO RECEBIDO.
@@ -353,11 +391,13 @@ Gere o ofício completo com EXATAMENTE 4 parágrafos institucionais + 2 parágra
       parsed.oficio = parsed.oficio.replace(/["}\s,]+$/g, "").trim();
     }
 
-    if (secretariaDoDestinatario) {
-      parsed.secretaria_identificada = secretariaDoDestinatario;
-    } else if (!parsed.secretaria_identificada && secretariaDetectada) {
-      parsed.secretaria_identificada = secretariaDetectada;
-    }
+    parsed.oficio = removerRegistroTecnicoInterno(String(parsed.oficio || ""));
+    // O órgão validado na etapa administrativa é a única fonte dos metadados
+    // e do encerramento; a redação não pode trocá-lo silenciosamente.
+    parsed.secretaria_identificada = secretariaDetectada;
+    parsed.analise = analise;
+    parsed.decisao = analise.decisao;
+    parsed.pendencias = analise.pendencias;
 
     // ═══════════════════════════════════════════════════
     // VALIDAÇÃO PÓS-GERAÇÃO: número do logradouro foi preservado?

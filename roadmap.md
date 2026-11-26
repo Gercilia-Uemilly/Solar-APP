@@ -26,6 +26,7 @@
 
 ## Auditoria de geração inteligente (documentos enviados em 26/11/2026)
 - [x] Ler as regras de preservação e confirmar os seis ofícios reais citados.
+- [x] Exceção à Issue obrigatória autorizada pela usuária; GitHub sem credencial neste ambiente.
 - [ ] Auditar Jr/Solar, classificação, prompts, revisão e exportação ao Drive sem tocar zonas protegidas.
 - [ ] Corrigir classificação semântica e matriz de competências com casos 2227, 2245, 2249, 2276, segurança+limpeza e PMMG.
 - [ ] Bloquear ou marcar pendências de dados essenciais (2247 e 2282), mostrando o motivo ao operador.
