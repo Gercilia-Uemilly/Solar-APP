@@ -2174,6 +2174,51 @@ export type Database = {
         }
         Relationships: []
       }
+      scripts_backup_26nov: {
+        Row: {
+          atalho: string | null
+          author_id: string | null
+          categoria: string | null
+          conteudo: string | null
+          created_at: string | null
+          favorito: boolean | null
+          id: string | null
+          ordem: number | null
+          subcategoria: string | null
+          tags: string[] | null
+          titulo: string | null
+          updated_at: string | null
+        }
+        Insert: {
+          atalho?: string | null
+          author_id?: string | null
+          categoria?: string | null
+          conteudo?: string | null
+          created_at?: string | null
+          favorito?: boolean | null
+          id?: string | null
+          ordem?: number | null
+          subcategoria?: string | null
+          tags?: string[] | null
+          titulo?: string | null
+          updated_at?: string | null
+        }
+        Update: {
+          atalho?: string | null
+          author_id?: string | null
+          categoria?: string | null
+          conteudo?: string | null
+          created_at?: string | null
+          favorito?: boolean | null
+          id?: string | null
+          ordem?: number | null
+          subcategoria?: string | null
+          tags?: string[] | null
+          titulo?: string | null
+          updated_at?: string | null
+        }
+        Relationships: []
+      }
       suggestion_interactions: {
         Row: {
           action: string
