@@ -36,6 +36,7 @@ import RealPreviewDialog from "@/components/RealPreviewDialog";
 import DuplicateBadge from "@/components/DuplicateBadge";
 import { buildDuplicateMap } from "@/lib/duplicateDetection";
 import { ensureDriveConnected, getDriveAuthDescription, getDriveErrorMessage, isDriveAuthRequired } from "@/lib/driveUploadStatus";
+import { sha256Blob, validarIntegridadeDrive } from "@/lib/exportIntegrity";
 import { canEditOficioContent } from "@/lib/oficioPermissions";
 import logoCamara from "@/assets/logo-camara.png";
 import logoFabao from "@/assets/logo-fabao.png";
@@ -504,6 +505,7 @@ export default function MeusOficios() {
         setTimeout(() => reject(new Error("A geração do PDF para o Drive demorou demais. Gere a prévia real e tente novamente.")), 90000)
       );
       const uploadBlob = await Promise.race([pdfPromise, timeoutPromise]);
+      const expectedSha256 = await sha256Blob(uploadBlob);
       const uploadFileName = `${baseFileName}.pdf`;
 
       const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
@@ -538,6 +540,7 @@ export default function MeusOficios() {
         throw new Error(getDriveErrorMessage(err));
       }
       const driveResult = await driveResp.json();
+      validarIntegridadeDrive(driveResult, { sha256: expectedSha256, size: uploadBlob.size });
       if (driveResult.driveLink) {
         await supabase.from("oficios").update({
           link_pdf_drive: driveResult.driveLink,
@@ -654,6 +657,7 @@ export default function MeusOficios() {
       }
       const driveFormData = new FormData();
       const uploadBlob = pdfBlob;
+      const expectedSha256 = await sha256Blob(uploadBlob);
       const uploadName = `${fileName}.pdf`;
       driveFormData.append("file", uploadBlob, uploadName);
       driveFormData.append("metadata", JSON.stringify({
@@ -681,6 +685,7 @@ export default function MeusOficios() {
       }
 
       const driveResult = await driveResp.json();
+      validarIntegridadeDrive(driveResult, { sha256: expectedSha256, size: uploadBlob.size });
       if (driveResult.driveLink) {
         await supabase.from("oficios").update({
           link_pdf_drive: driveResult.driveLink,

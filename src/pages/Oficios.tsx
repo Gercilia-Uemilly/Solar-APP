@@ -20,6 +20,7 @@ import { enqueueExport } from "@/lib/exportQueue";
 import { comprimirImagem } from "@/lib/imageCompression";
 import { invokeWithRetry, friendlyInvokeError } from "@/lib/invokeWithRetry";
 import { ensureDriveConnected, getDriveAuthDescription, getDriveErrorMessage, isDriveAuthRequired } from "@/lib/driveUploadStatus";
+import { sha256Blob, validarIntegridadeDrive } from "@/lib/exportIntegrity";
 
 import { generateOperatorCode, type OficioRow, LISTA_SECRETARIAS, getDestinatario, getVocativo, getNomeOrgao, gerarEncerramentoDinamico, resolverChaveSecretaria } from "@/lib/oficioUtils";
 import RichTextEditor from "@/components/RichTextEditor";
@@ -1286,6 +1287,7 @@ export default function Oficios() {
         setTimeout(() => reject(new Error("A geração do PDF para o Drive demorou demais. Gere a prévia real e tente novamente.")), 90000)
       );
       const uploadBlob = await Promise.race([pdfPromise, timeoutPromise]);
+      const expectedSha256 = await sha256Blob(uploadBlob);
       const uploadFileName = `${baseFileName}.pdf`;
 
       const driveFormData = new FormData();
@@ -1313,6 +1315,7 @@ export default function Oficios() {
         throw new Error(getDriveErrorMessage(err));
       }
       const driveResult = await driveResp.json();
+      validarIntegridadeDrive(driveResult, { sha256: expectedSha256, size: uploadBlob.size });
       if (oficio.id) {
         await supabase.from("oficios").update({
           ...(driveResult.driveLink ? { link_pdf_drive: driveResult.driveLink } : {}),

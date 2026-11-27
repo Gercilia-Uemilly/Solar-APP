@@ -33,7 +33,8 @@ export function useRevisaoOficio() {
     } catch (e: any) {
       console.error("Erro na revisão:", e);
       setRevisaoResult({
-        aprovado: true,
+        aprovado: false,
+        indisponivel: true,
         pontuacao: 0,
         erros: [],
         resumo: "Não foi possível revisar: " + (e?.message || "erro desconhecido"),

@@ -1,5 +1,61 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { analisarDemandaLocal, removerRegistroTecnicoInterno } from "../_shared/analisarDemanda.ts";
+
+interface RevisaoErro {
+  campo: string;
+  gravidade: "erro" | "aviso" | "sugestao";
+  descricao: string;
+  correcao: string;
+}
+
+function auditarLocalmente(oficio: any): RevisaoErro[] {
+  const erros: RevisaoErro[] = [];
+  const conteudo = String(oficio.conteudo || "");
+  const textoPlano = conteudo.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+
+  const semRegistro = removerRegistroTecnicoInterno(conteudo);
+  if (conteudo && semRegistro !== conteudo) {
+    erros.push({
+      campo: "texto",
+      gravidade: "erro",
+      descricao: "O corpo contém data/horário de registro técnico interno, que não deve aparecer no ofício.",
+      correcao: semRegistro,
+    });
+  }
+
+  const analise = analisarDemandaLocal({
+    texto: [oficio.assunto, textoPlano].filter(Boolean).join(" — "),
+    assunto: oficio.assunto,
+    endereco: oficio.endereco_completo,
+    secretariaSelecionada: oficio.secretaria,
+    destinatario: oficio.destinatario,
+  });
+
+  for (const pendencia of analise.pendencias) {
+    erros.push({
+      campo: /paciente|estrutura|buraco|local/i.test(pendencia) ? "texto" : "destinatario",
+      gravidade: "erro",
+      descricao: pendencia,
+      correcao: "",
+    });
+  }
+
+  if (analise.orgao && oficio.secretaria && analise.orgao !== oficio.secretaria) {
+    const secNorm = String(oficio.secretaria).toLowerCase();
+    const orgNorm = analise.orgao.toLowerCase();
+    if (!secNorm.includes(orgNorm) && !orgNorm.includes(secNorm)) {
+      erros.push({
+        campo: "destinatario",
+        gravidade: "erro",
+        descricao: `Competência divergente: a demanda indica "${analise.orgao}", mas o ofício está endereçado para "${oficio.secretaria}".`,
+        correcao: "",
+      });
+    }
+  }
+
+  return erros;
+}
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -41,6 +97,8 @@ serve(async (req) => {
       );
     }
 
+    const errosLocais = auditarLocalmente(oficio);
+
     const systemPrompt = `Você é um revisor profissional de ofícios parlamentares do gabinete do Vereador Fabão em Uberlândia-MG.
 
 Analise o ofício e retorne APENAS JSON válido (sem markdown, sem \`\`\`).
@@ -48,14 +106,14 @@ Analise o ofício e retorne APENAS JSON válido (sem markdown, sem \`\`\`).
 ## REGRAS DE REVISÃO:
 
 1. **ASSUNTO**: Formato "Solicitação de [serviço] na [Rua/Logradouro] - [Bairro]", máximo 80 caracteres.
-2. **DESTINATÁRIO**: Deve corresponder à secretaria/órgão correto.
+2. **DESTINATÁRIO E COMPETÊNCIA**: Deve corresponder ao órgão competente pelo serviço pedido (terreno baldio/matagal/limpeza/calçada pública -> Serviços Urbanos; nivelamento/pavimentação/asfalto/pista -> Infraestrutura Urbana; água/esgoto -> DMAE; segurança/patrulhamento municipal -> Segurança Integrada; PMMG -> Polícia Militar, nunca secretaria municipal). Nunca aprove se a competência estiver errada ou misturar dois órgãos diferentes.
 3. **VOCATIVO**: 
    - Secretarias municipais: "Excelentíssimo(a) Senhor(a) Secretário(a),"
    - DMAE: "Excelentíssimo(a) Senhor(a) Diretor(a) Geral,"
    - Prefeito: "Excelentíssimo Senhor Prefeito,"
    - Câmara: "Excelentíssimo(a) Senhor(a) Presidente,"
 4. **ENDEREÇO**: Deve ser mencionado no corpo do texto.
-5. **TEXTO**: Verificar palavras repetidas, frases mal construídas, coerência.
+5. **TEXTO**: Verificar palavras repetidas, frases mal construídas, coerência, ausência de datas/horários de registro técnico interno, e dados mínimos obrigatórios (ex.: em consulta/exame/saúde individual, verificar se há identificação do paciente).
 6. **GRAMÁTICA**: Erros de ortografia, concordância, pontuação, acentuação.
 7. **NÚMERO**: Formato XXX/2026.
 8. **CONCLUSÃO**: Deve terminar com frase padrão "Assim, encaminha-se o presente para apreciação d[o/a] [órgão]...".
@@ -120,9 +178,10 @@ ${oficio.conteudo || "vazio"}`;
       if (response.status === 402 || response.status === 429) {
         return new Response(
           JSON.stringify({
-            aprovado: true,
-            erros: [],
-            resumo: "Créditos de IA esgotados. Você pode exportar normalmente.",
+            aprovado: false,
+            indisponivel: true,
+            erros: errosLocais,
+            resumo: "Revisão automática indisponível (créditos de IA esgotados). Faça conferência manual antes de exportar.",
           }),
           { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
         );
@@ -130,9 +189,10 @@ ${oficio.conteudo || "vazio"}`;
 
       return new Response(
         JSON.stringify({
-          aprovado: true,
-          erros: [],
-          resumo: "Revisão indisponível no momento. Você pode exportar normalmente.",
+          aprovado: false,
+          indisponivel: true,
+          erros: errosLocais,
+          resumo: "Revisão automática indisponível no momento. Faça conferência manual antes de exportar.",
         }),
         { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
       );
@@ -148,9 +208,10 @@ ${oficio.conteudo || "vazio"}`;
     } catch (e) {
       console.error("Failed to parse AI response:", cleaned);
       resultado = {
-        aprovado: true,
-        erros: [],
-        resumo: "Não foi possível analisar. Verifique manualmente.",
+        aprovado: false,
+        indisponivel: true,
+        erros: errosLocais,
+        resumo: "Não foi possível concluir a revisão automática. Verifique manualmente.",
       };
     }
 
@@ -165,6 +226,15 @@ ${oficio.conteudo || "vazio"}`;
           }
         }
       }
+    } else {
+      resultado.erros = [];
+    }
+
+    if (errosLocais.length > 0) {
+      resultado.erros = [...errosLocais, ...resultado.erros];
+      resultado.aprovado = false;
+    } else if (resultado.erros.some((e: RevisaoErro) => e.gravidade === "erro")) {
+      resultado.aprovado = false;
     }
 
     return new Response(JSON.stringify(resultado), {
@@ -175,9 +245,10 @@ ${oficio.conteudo || "vazio"}`;
     console.error("revisar-oficio error:", error);
     return new Response(
       JSON.stringify({
-        aprovado: true,
+        aprovado: false,
+        indisponivel: true,
         erros: [],
-        resumo: "Erro interno. Você pode exportar normalmente.",
+        resumo: "Erro interno na revisão automática. Verifique manualmente antes de exportar.",
       }),
       { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
     );

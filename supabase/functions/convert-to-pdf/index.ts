@@ -364,18 +364,6 @@ async function cleanupOldTempFiles(accessToken: string): Promise<void> {
   }
 }
 
-// Also empty trash to actually free quota
-async function emptyDriveTrash(accessToken: string): Promise<void> {
-  try {
-    await fetch("https://www.googleapis.com/drive/v3/files/trash", {
-      method: "DELETE",
-      headers: { Authorization: `Bearer ${accessToken}` },
-    });
-  } catch (_) {
-    // ignore
-  }
-}
-
 async function convertWithGoogleDrive(
   docxBytes: Uint8Array,
   filename: string,
@@ -394,7 +382,6 @@ async function convertWithGoogleDrive(
       console.log("[convertWithGoogleDrive] Quota exceeded — tentando limpar lixeira/temp e retry uma vez");
       try {
         await cleanupOldTempFiles(accessToken);
-        await emptyDriveTrash(accessToken);
         tempFileId = await uploadDocxAsGoogleDoc(accessToken, docxBytes, filename);
         return await exportGoogleDocToPdf(accessToken, tempFileId);
       } catch (retryErr) {

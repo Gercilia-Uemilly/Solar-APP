@@ -48,6 +48,7 @@ export async function mergePdfWithAnexos(
   }
 
   // Merge PDF pages
+  const failedAnexos: string[] = [];
   for (const pdfFile of pdfFiles) {
     try {
       const arrayBuffer = await pdfFile.arrayBuffer();
@@ -56,7 +57,12 @@ export async function mergePdfWithAnexos(
       paginas.forEach((p) => docFinal.addPage(p));
     } catch (e) {
       console.error(`[mergePdfAnexos] Erro ao processar PDF "${pdfFile.name}":`, e);
+      failedAnexos.push(pdfFile.name);
     }
+  }
+
+  if (failedAnexos.length > 0) {
+    throw new Error(`Não foi possível incorporar o(s) anexo(s) PDF: ${failedAnexos.join(", ")}.`);
   }
 
   return docFinal.save();
@@ -194,13 +200,19 @@ function drawImageInSlot(
  */
 async function addImagesWithLayout(doc: PDFDocument, imageFiles: File[]) {
   const embeddedImages: Awaited<ReturnType<typeof embedImage>>[] = [];
+  const failedImages: string[] = [];
   for (const file of imageFiles) {
     try {
       const img = await embedImage(doc, file);
       embeddedImages.push(img);
     } catch (e) {
       console.error(`[mergePdfAnexos] Erro ao incorporar imagem "${file.name}":`, e);
+      failedImages.push(file.name);
     }
+  }
+
+  if (failedImages.length > 0) {
+    throw new Error(`Não foi possível incorporar a(s) imagem(ns) anexa(s): ${failedImages.join(", ")}.`);
   }
 
   if (embeddedImages.length === 0) return;

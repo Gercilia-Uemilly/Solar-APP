@@ -128,6 +128,51 @@ async function getUserAccessToken(
 }
 
 // ── Google Drive Upload ─────────────────────────────────────────────
+async function sha256Hex(bytes: Uint8Array): Promise<string> {
+  const buffer = new ArrayBuffer(bytes.byteLength);
+  new Uint8Array(buffer).set(bytes);
+  const digest = await crypto.subtle.digest("SHA-256", buffer);
+  return Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+async function verifyDriveFile(
+  accessToken: string,
+  fileId: string,
+  expectedSize: number,
+  expectedSha256: string,
+  expectedMimeType: string,
+): Promise<{ verified: boolean; sha256: string; size: number; mimeType: string }> {
+  const resp = await fetch(
+    `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?fields=id,name,mimeType,size,sha256Checksum,webViewLink&supportsAllDrives=true`,
+    { headers: { Authorization: `Bearer ${accessToken}` } },
+  );
+  if (!resp.ok) {
+    const errText = await resp.text();
+    throw new Error(`Falha ao conferir arquivo salvo no Drive (${resp.status}): ${errText}`);
+  }
+  const remote = await resp.json();
+  const remoteSize = Number(remote.size);
+  const remoteSha = typeof remote.sha256Checksum === "string" ? remote.sha256Checksum.toLowerCase() : "";
+  const remoteMime = String(remote.mimeType || "");
+
+  if (!Number.isFinite(remoteSize) || remoteSize !== expectedSize) {
+    throw new Error(`Tamanho divergente no Drive (esperado ${expectedSize} bytes, recebido ${remote.size ?? "indefinido"}).`);
+  }
+  if (remoteSha && remoteSha !== expectedSha256) {
+    throw new Error("Checksum SHA-256 divergente após envio ao Drive.");
+  }
+  if (expectedMimeType && remoteMime && remoteMime !== expectedMimeType) {
+    throw new Error(`Tipo do arquivo alterado no Drive (esperado ${expectedMimeType}, recebido ${remoteMime}).`);
+  }
+
+  return {
+    verified: true,
+    sha256: remoteSha || expectedSha256,
+    size: remoteSize,
+    mimeType: remoteMime || expectedMimeType,
+  };
+}
+
 async function uploadToDrive(
   accessToken: string,
   fileBytes: Uint8Array,
@@ -171,7 +216,7 @@ async function uploadToDrive(
   }
 
   const resp = await fetch(
-    "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,webViewLink&supportsAllDrives=true",
+    "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,webViewLink,size,sha256Checksum,mimeType&supportsAllDrives=true",
     {
       method: "POST",
       headers: {
@@ -337,6 +382,14 @@ serve(async (req) => {
       throw new Error(`Todas as tentativas de upload falharam. Último erro: ${lastError}`);
     }
     console.log(`Uploaded! File ID: ${driveResult!.id}, modo: ${uploadMode}`);
+    const localSha256 = await sha256Hex(fileBytes);
+    const integrity = await verifyDriveFile(
+      userToken.accessToken,
+      driveResult!.id,
+      fileBytes.byteLength,
+      localSha256,
+      mimeType,
+    );
 
     return new Response(
       JSON.stringify({
@@ -345,6 +398,7 @@ serve(async (req) => {
         driveLink: driveResult!.webViewLink,
         uploadMode,
         googleEmail: userToken.googleEmail,
+        integrity,
         message: uploadMode === "raiz"
           ? `Arquivo salvo no Google Drive (raiz) com a conta de ${userToken.googleEmail}!`
           : `Arquivo salvo na pasta do ${uploadMode} com a conta de ${userToken.googleEmail}!`,

@@ -12,6 +12,7 @@ export interface RevisaoErro {
 
 export interface RevisaoResult {
   aprovado: boolean;
+  indisponivel?: boolean;
   pontuacao: number;
   erros: RevisaoErro[];
   resumo: string;
@@ -126,30 +127,36 @@ export default function RevisaoOficioModal({
 
         {!loading && resultado && (
           <div className="space-y-4">
-            {/* Checklist — no score */}
-            <div className="space-y-1.5">
-              {CAMPOS_CHECK.map(campo => {
-                const hasError = camposComErro.has(campo);
-                const erros = resultado.erros?.filter(e => e.campo === campo) || [];
-                const worstGrav = erros.find(e => e.gravidade === "erro") ? "erro" : erros.find(e => e.gravidade === "aviso") ? "aviso" : "sugestao";
-                return (
-                  <div key={campo} className="flex items-center gap-2 text-sm">
-                    {hasError ? (
-                      worstGrav === "erro" ? <XCircle size={14} className="text-destructive" /> :
-                      worstGrav === "aviso" ? <AlertTriangle size={14} className="text-amber-500" /> :
-                      <Lightbulb size={14} className="text-blue-500" />
-                    ) : (
-                      <CheckCircle2 size={14} className="text-green-600" />
-                    )}
-                    <span className="text-muted-foreground">{CAMPO_LABELS[campo] || campo}</span>
-                    <span className="flex-1 border-b border-dotted border-muted-foreground/30 mx-1" />
-                    <span className={`text-xs font-medium ${hasError ? (worstGrav === "erro" ? "text-destructive" : worstGrav === "aviso" ? "text-amber-500" : "text-blue-500") : "text-green-600"}`}>
-                      {hasError ? (worstGrav === "erro" ? "ERRO" : worstGrav === "aviso" ? "ATENÇÃO" : "SUGESTÃO") : "OK"}
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
+            {resultado.indisponivel ? (
+              <div className="p-3 rounded-lg border border-amber-500/40 bg-amber-500/10 text-sm text-foreground flex items-start gap-2">
+                <AlertTriangle size={16} className="text-amber-500 shrink-0 mt-0.5" />
+                <span>Revisão automática não concluída — o ofício não foi aprovado automaticamente. Confira os dados manualmente antes de exportar.</span>
+              </div>
+            ) : (
+              <div className="space-y-1.5">
+                {CAMPOS_CHECK.map(campo => {
+                  const hasError = camposComErro.has(campo);
+                  const erros = resultado.erros?.filter(e => e.campo === campo) || [];
+                  const worstGrav = erros.find(e => e.gravidade === "erro") ? "erro" : erros.find(e => e.gravidade === "aviso") ? "aviso" : "sugestao";
+                  return (
+                    <div key={campo} className="flex items-center gap-2 text-sm">
+                      {hasError ? (
+                        worstGrav === "erro" ? <XCircle size={14} className="text-destructive" /> :
+                        worstGrav === "aviso" ? <AlertTriangle size={14} className="text-amber-500" /> :
+                        <Lightbulb size={14} className="text-blue-500" />
+                      ) : (
+                        <CheckCircle2 size={14} className="text-green-600" />
+                      )}
+                      <span className="text-muted-foreground">{CAMPO_LABELS[campo] || campo}</span>
+                      <span className="flex-1 border-b border-dotted border-muted-foreground/30 mx-1" />
+                      <span className={`text-xs font-medium ${hasError ? (worstGrav === "erro" ? "text-destructive" : worstGrav === "aviso" ? "text-amber-500" : "text-blue-500") : "text-green-600"}`}>
+                        {hasError ? (worstGrav === "erro" ? "ERRO" : worstGrav === "aviso" ? "ATENÇÃO" : "SUGESTÃO") : "OK"}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
 
             {/* Resumo */}
             <p className="text-sm text-muted-foreground italic">{resultado.resumo}</p>
@@ -194,8 +201,8 @@ export default function RevisaoOficioModal({
                 </Button>
               )}
               {onExportarMesmoAssim && (
-                <Button size="sm" variant={temErros ? "outline" : "default"} onClick={onExportarMesmoAssim}>
-                  📄 {temErros ? "Exportar mesmo assim" : "Exportar"}
+                <Button size="sm" variant={temErros || resultado.indisponivel ? "outline" : "default"} onClick={onExportarMesmoAssim}>
+                  📄 {temErros || resultado.indisponivel ? "Exportar mesmo assim" : "Exportar"}
                 </Button>
               )}
               <Button size="sm" variant="ghost" onClick={() => onOpenChange(false)}>
