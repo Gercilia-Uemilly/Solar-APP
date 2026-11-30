@@ -22,10 +22,10 @@ const SECRETARIA_MAP: Record<string, string[]> = {
 const REGRAS_FORTES: { secretaria: string; termos: string[] }[] = [
   // Contexto e providência prevalecem sobre referências laterais (escola, córrego etc.).
   { secretaria: "Polícia Militar (PMMG)", termos: ["pmmg", "policia militar", "batalhao da policia"] },
-  { secretaria: "Serviços Urbanos", termos: ["terreno baldio", "matagal", "calcada", "passeio publico"] },
   { secretaria: "DMAE", termos: ["dmae", "vazamento de agua", "rede de esgoto", "falta de agua"] },
   // Recapeamento/asfalto e manutenção viária são da Infraestrutura.
   { secretaria: "Infraestrutura", termos: ["recape", "recapea", "asfaltic", "pavimentac", "pavimentar", "nivelamento", "manutencao de via", "leito carrocavel", "reparo na pista"] },
+  { secretaria: "Serviços Urbanos", termos: ["terreno baldio", "matagal", "calcada", "passeio publico"] },
 ];
 
 const semAcento = (t: string) =>

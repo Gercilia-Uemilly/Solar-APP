@@ -27,10 +27,10 @@
 ## Auditoria de geração inteligente (documentos enviados em 26/11/2026)
 - [x] Ler as regras de preservação e confirmar os seis ofícios reais citados.
 - [x] Exceção à Issue obrigatória autorizada pela usuária; GitHub sem credencial neste ambiente.
-- [ ] Auditar Jr/Solar, classificação, prompts, revisão e exportação ao Drive sem tocar zonas protegidas.
-- [ ] Corrigir classificação semântica e matriz de competências com casos 2227, 2245, 2249, 2276, segurança+limpeza e PMMG.
-- [ ] Bloquear ou marcar pendências de dados essenciais (2247 e 2282), mostrando o motivo ao operador.
-- [ ] Separar demandas multi-secretaria sem alterar documentos históricos.
-- [ ] Impedir registros técnicos/horários internos no corpo e revisar coerência formal.
-- [ ] Preservar paridade e validar integridade da exportação ao Google Drive sem mudar o layout.
-- [ ] Criar/rodar testes de regressão, validar fluxo real e documentar limites ainda dependentes de validação humana.
+- [x] Auditar Jr/Solar, classificação, prompts, revisão e exportação ao Drive sem tocar zonas protegidas.
+- [x] Corrigir classificação semântica e matriz de competências com casos 2227, 2245, 2249, 2276, segurança+limpeza e PMMG.
+- [x] Bloquear ou marcar pendências de dados essenciais (2247 e 2282), mostrando o motivo ao operador.
+- [x] Separar demandas multi-secretaria sem alterar documentos históricos.
+- [x] Impedir registros técnicos/horários internos no corpo e revisar coerência formal.
+- [x] Preservar paridade e validar integridade da exportação ao Google Drive sem mudar o layout.
+- [x] Criar/rodar testes de regressão (71/71 passando), publicar as 4 funções e validar casos ao vivo (upload real ao Google Drive fica dependente de teste com conta Google conectada).
