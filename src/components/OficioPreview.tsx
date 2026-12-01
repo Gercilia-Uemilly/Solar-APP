@@ -234,7 +234,14 @@ const OficioPreview = forwardRef<HTMLDivElement, Props>(
       if (externalValues.data !== prev.data && !userEditedRef.current.data) setLocalData(externalValues.data);
       if (externalValues.numero !== prev.numero && !userEditedRef.current.numero) setLocalNumero(externalValues.numero);
       if (externalValues.destinatario !== prev.destinatario && !userEditedRef.current.destinatario) setLocalDestinatario(externalValues.destinatario);
-      if (externalValues.assunto !== prev.assunto && !userEditedRef.current.assunto) setLocalAssunto(externalValues.assunto);
+      if (externalValues.assunto !== prev.assunto) {
+        // Se o valor externo mudou para algo diferente do último editado no preview
+        // (ex.: assunto preenchido automaticamente pela IA), sincroniza sempre.
+        if (!userEditedRef.current.assunto || externalValues.assunto !== localAssunto) {
+          userEditedRef.current.assunto = false;
+          setLocalAssunto(externalValues.assunto);
+        }
+      }
 
       prevExternalValuesRef.current = externalValues;
     }, [defaultNumeroFormatado, defaultDestinatarioCompleto, defaultAssuntoFormatado, defaultDataFormatada]);
@@ -284,28 +291,28 @@ const OficioPreview = forwardRef<HTMLDivElement, Props>(
     });
 
     useEffect(() => {
-      if (destElRef.current && destElRef.current.textContent !== localDestinatario && !userEditedRef.current.destinatario) {
+      if (destElRef.current && document.activeElement !== destElRef.current && destElRef.current.textContent !== localDestinatario && !userEditedRef.current.destinatario) {
         destElRef.current.textContent = localDestinatario;
       }
-    }, [localDestinatario]);
+    }, [localDestinatario, editable]);
 
     useEffect(() => {
-      if (assuntoElRef.current && assuntoElRef.current.textContent !== localAssunto && !userEditedRef.current.assunto) {
+      if (assuntoElRef.current && document.activeElement !== assuntoElRef.current && assuntoElRef.current.textContent !== localAssunto && !userEditedRef.current.assunto) {
         assuntoElRef.current.textContent = localAssunto;
       }
-    }, [localAssunto]);
+    }, [localAssunto, editable]);
 
     useEffect(() => {
-      if (numeroElRef.current && numeroElRef.current.textContent !== localNumero && !userEditedRef.current.numero) {
+      if (numeroElRef.current && document.activeElement !== numeroElRef.current && numeroElRef.current.textContent !== localNumero && !userEditedRef.current.numero) {
         numeroElRef.current.textContent = localNumero;
       }
-    }, [localNumero]);
+    }, [localNumero, editable]);
 
     useEffect(() => {
-      if (dataElRef.current && dataElRef.current.textContent !== localData && !userEditedRef.current.data) {
+      if (dataElRef.current && document.activeElement !== dataElRef.current && dataElRef.current.textContent !== localData && !userEditedRef.current.data) {
         dataElRef.current.textContent = localData;
       }
-    }, [localData]);
+    }, [localData, editable]);
 
     const imageChunks = useMemo(() => {
       if (!anexoImageUrls || anexoImageUrls.length === 0) return [];

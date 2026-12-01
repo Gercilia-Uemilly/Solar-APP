@@ -1,7 +1,13 @@
-// Shared AI helper — uses OpenAI API directly with OPENAI_API_KEY
+// Shared AI helper — uses Lovable AI Gateway SDK (@lovable.dev/ai-gateway)
 // Keeps the same interface so all edge functions work without changes.
 
-const OPENAI_URL = "https://api.openai.com/v1/chat/completions";
+import type {} from "./ai-gateway/models.d.ts";
+import {
+  GatewayError,
+  PaymentRequiredError,
+  RateLimitError,
+  streamChatCompletion,
+} from "npm:@lovable.dev/ai-gateway";
 
 export interface GeminiPart {
   text?: string;
@@ -27,28 +33,39 @@ interface GeminiResponse {
   raw: any;
 }
 
-function mapModel(m?: string): string {
-  if (!m) return "gpt-5.5";
-  const modelMap: Record<string, string> = {
-    "gemini-2.5-flash": "gpt-4o-mini",
-    "gemini-2.5-flash-lite": "gpt-4o-mini",
-    "gemini-2.5-pro": "gpt-5.5",
-    "openai/gpt-5": "gpt-5",
-    "gpt-5": "gpt-5",
-    "openai/gpt-5-mini": "gpt-5-mini",
-    "openai/gpt-5-nano": "gpt-4o-mini",
-    "openai/gpt-5.5": "gpt-5.5",
-    "gpt-5.5": "gpt-5.5",
-    "openai/gpt-5.4": "gpt-5.4",
-    "gpt-5.4": "gpt-5.4",
-    "openai/gpt-5.4-mini": "gpt-5.4-mini",
-    "gpt-5.4-mini": "gpt-5.4-mini",
-    "google/gemini-2.5-flash": "gpt-4o-mini",
-    "google/gemini-2.5-flash-lite": "gpt-4o-mini",
-    "google/gemini-2.5-pro": "gpt-5.5",
-    "google/gemini-3-flash-preview": "gpt-4o-mini",
+type SupportedChatModel =
+  | "openai/gpt-5.5"
+  | "openai/gpt-5.4"
+  | "openai/gpt-5.4-mini"
+  | "openai/gpt-6-astra";
+
+function mapModel(m?: string): SupportedChatModel {
+  if (!m) return "openai/gpt-5.5";
+  const modelMap: Record<string, SupportedChatModel> = {
+    "gemini-2.5-flash": "openai/gpt-5.4-mini",
+    "gemini-2.5-flash-lite": "openai/gpt-5.4-mini",
+    "gemini-2.5-pro": "openai/gpt-5.5",
+    "gpt-4o": "openai/gpt-5.5",
+    "gpt-4o-mini": "openai/gpt-5.4-mini",
+    "openai/gpt-5": "openai/gpt-5.5",
+    "gpt-5": "openai/gpt-5.5",
+    "openai/gpt-5-mini": "openai/gpt-5.4-mini",
+    "gpt-5-mini": "openai/gpt-5.4-mini",
+    "openai/gpt-5-nano": "openai/gpt-5.4-mini",
+    "openai/gpt-5.5": "openai/gpt-5.5",
+    "gpt-5.5": "openai/gpt-5.5",
+    "openai/gpt-5.4": "openai/gpt-5.4",
+    "gpt-5.4": "openai/gpt-5.4",
+    "openai/gpt-5.4-mini": "openai/gpt-5.4-mini",
+    "gpt-5.4-mini": "openai/gpt-5.4-mini",
+    "openai/gpt-6-astra": "openai/gpt-6-astra",
+    "gpt-6-astra": "openai/gpt-6-astra",
+    "google/gemini-2.5-flash": "openai/gpt-5.4-mini",
+    "google/gemini-2.5-flash-lite": "openai/gpt-5.4-mini",
+    "google/gemini-2.5-pro": "openai/gpt-5.5",
+    "google/gemini-3-flash-preview": "openai/gpt-5.4-mini",
   };
-  return modelMap[m] || "gpt-4o-mini";
+  return modelMap[m] || "openai/gpt-5.4-mini";
 }
 
 // Convert GeminiPart[] to OpenAI content array
@@ -102,89 +119,94 @@ function convertToolConfig(toolConfig?: any): any {
 }
 
 export async function callGemini(opts: GeminiRequest): Promise<GeminiResponse> {
-  const apiKey = Deno.env.get("OPENAI_API_KEY");
-  if (!apiKey) throw new Error("OPENAI_API_KEY não configurada");
-
-  const openaiMessages: any[] = [];
+  const messages: any[] = [];
 
   if (opts.systemInstruction) {
-    openaiMessages.push({ role: "system", content: opts.systemInstruction });
+    messages.push({ role: "system", content: opts.systemInstruction });
   }
 
   for (const m of opts.messages) {
-    openaiMessages.push({
+    messages.push({
       role: m.role === "model" ? "assistant" : "user",
       content: partsToContent(m.parts),
     });
   }
 
   const resolvedModel = mapModel(opts.model);
-  const isGpt5Family = resolvedModel.startsWith("gpt-5");
-  const body: any = {
+  const payload: any = {
     model: resolvedModel,
-    messages: openaiMessages,
+    messages,
+    max_completion_tokens: 8192,
   };
-  if (isGpt5Family) {
-    // gpt-5 only supports default temperature and uses max_completion_tokens
-    body.max_completion_tokens = 8192;
-  } else {
-    body.temperature = 0.2;
-    body.max_tokens = 8192;
-  }
 
   const convertedTools = convertTools(opts.tools);
   if (convertedTools) {
-    body.tools = convertedTools;
+    payload.tools = convertedTools;
   }
   const toolChoice = convertToolConfig(opts.toolConfig);
   if (toolChoice) {
-    body.tool_choice = toolChoice;
+    payload.tool_choice = toolChoice;
   }
 
-  const response = await fetch(OPENAI_URL, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${apiKey}`,
-    },
-    body: JSON.stringify(body),
-  });
+  try {
+    const stream = await streamChatCompletion(payload);
+    let text = "";
+    const toolCallAcc = new Map<number, { name: string; arguments: string }>();
+    let lastChunk: any = null;
 
-  if (!response.ok) {
-    const errText = await response.text();
-    console.error("OpenAI API error:", response.status, errText);
+    for await (const event of stream) {
+      lastChunk = event;
+      const delta = (event as any)?.choices?.[0]?.delta;
+      if (!delta) continue;
+      if (typeof delta.content === "string") {
+        text += delta.content;
+      }
+      if (Array.isArray(delta.tool_calls)) {
+        for (const tc of delta.tool_calls) {
+          const idx = typeof tc.index === "number" ? tc.index : 0;
+          const prev = toolCallAcc.get(idx) || { name: "", arguments: "" };
+          if (tc.function?.name) prev.name += tc.function.name;
+          if (tc.function?.arguments) prev.arguments += tc.function.arguments;
+          toolCallAcc.set(idx, prev);
+        }
+      }
+    }
 
-    if (response.status === 429) {
+    let toolCalls: any[] | undefined;
+    if (toolCallAcc.size > 0) {
+      toolCalls = [...toolCallAcc.entries()]
+        .sort((a, b) => a[0] - b[0])
+        .map(([, tc]) => {
+          let parsedArgs: any = tc.arguments;
+          try {
+            parsedArgs = tc.arguments ? JSON.parse(tc.arguments) : {};
+          } catch {
+            parsedArgs = {};
+          }
+          return {
+            functionCall: {
+              name: tc.name,
+              args: parsedArgs,
+            },
+          };
+        });
+    }
+
+    return { text, toolCalls, raw: lastChunk };
+  } catch (err: any) {
+    console.error("Lovable AI Gateway error:", err);
+    if (err instanceof RateLimitError) {
       throw Object.assign(new Error("Limite de requisições excedido. Tente novamente."), { status: 429 });
     }
-    if (response.status === 401) {
-      throw Object.assign(new Error("Chave da API OpenAI inválida."), { status: 401 });
+    if (err instanceof PaymentRequiredError) {
+      throw Object.assign(new Error("Créditos de IA insuficientes. Verifique o saldo do espaço."), { status: 402 });
     }
-    if (response.status === 402 || response.status === 403) {
-      throw Object.assign(new Error("Sem créditos ou sem permissão na OpenAI."), { status: response.status });
+    if (err instanceof GatewayError) {
+      const status = err.httpStatus || 502;
+      throw Object.assign(new Error(`Erro no serviço de IA (${err.code || status}). Tente novamente.`), { status });
     }
-    throw Object.assign(new Error(`Erro OpenAI: ${response.status}`), { status: response.status });
+    throw err;
   }
-
-  const data = await response.json();
-  const choice = data.choices?.[0];
-  const message = choice?.message;
-
-  const text = message?.content || "";
-
-  let toolCalls: any[] | undefined;
-  if (message?.tool_calls && message.tool_calls.length > 0) {
-    toolCalls = message.tool_calls.map((tc: any) => ({
-      functionCall: {
-        name: tc.function?.name,
-        args: typeof tc.function?.arguments === "string"
-          ? JSON.parse(tc.function.arguments)
-          : tc.function?.arguments,
-      },
-    }));
-  }
-
-  return { text, toolCalls, raw: data };
 }
 
 // Helper to convert system+user to message format (unchanged interface)

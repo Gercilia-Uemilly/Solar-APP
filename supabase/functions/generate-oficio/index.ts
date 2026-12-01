@@ -2,7 +2,7 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { callGemini, toGeminiMessages } from "../_shared/gemini.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { resolverChaveSecretaria } from "../_shared/oficioUtils.ts";
-import { analisarDemandaLocal, criarPromptAnaliseSemantica, removerRegistroTecnicoInterno, validarAnaliseSemantica, type AnaliseDemanda } from "../_shared/analisarDemanda.ts";
+import { analisarDemandaLocal, criarPromptAnaliseSemantica, garantirAssuntoSugerido, removerRegistroTecnicoInterno, validarAnaliseSemantica, type AnaliseDemanda } from "../_shared/analisarDemanda.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -299,7 +299,7 @@ ${ehMudancaDirecao ? `\n${TEMPLATE_MUDANCA_DIRECAO}\n` : ''}
 11. NUNCA mude o TEMA/ASSUNTO do CONTEÚDO RECEBIDO. Se o operador descreveu "acidente de trânsito", o ofício trata de acidente de trânsito — não de travessia de pedestres, fluxo intenso, semáforo, iluminação ou qualquer outro tema que NÃO tenha sido citado. É PROIBIDO substituir o problema descrito por um problema "parecido" do mesmo bairro/rua.
 12. NUNCA acrescente causas, agravantes, estatísticas ("fluxo alto", "horário de pico", "grande número de pedestres", "escolas próximas", "idosos", "crianças") que NÃO estejam explicitamente no CONTEÚDO RECEBIDO.
 13. Se o CONTEÚDO RECEBIDO for curto ou pouco detalhado, escreva um ofício também curto e fiel — NUNCA preencha espaço com fatos inventados.
-14. NUNCA inclua data/hora de registro técnico, horário de atendimento, logs ou metadados de processamento (ex.: "em registro datado de..., às..."). Datas de fatos relevantes relatados pelo cidadão podem ser preservadas.
+14. NUNCA inclua data ou hora de registro técnico, horário de atendimento, protocolo interno, logs ou metadados de processamento (ex.: "em registro datado de..., às...", "O registro foi formalizado em..., às...", "registrado em... às..."). Preserve datas/horários APENAS quando forem fatos essenciais do problema relatado pelo cidadão (ex.: horário em que um ônibus atrasou).
 
 ═══ ESTRUTURA OBRIGATÓRIA — EXATAMENTE 4 PARÁGRAFOS + CONCLUSÃO FIXA ═══
 §1 (INTRODUÇÃO COM SOLICITAÇÃO): Iniciar com "Este parlamentar, no uso de suas prerrogativas legais e regimentais, vem respeitosamente solicitar...". Citar a ação, o local (rua + número quando informado) e o bairro UMA ÚNICA VEZ. Quando houver número de logradouro, escreva no formato "Rua XXX, nº NNNN". Destacar com <strong> o tipo de serviço, a rua (com número) e o bairro.
@@ -392,6 +392,12 @@ Gere o ofício completo com EXATAMENTE 4 parágrafos institucionais + 2 parágra
     }
 
     parsed.oficio = removerRegistroTecnicoInterno(String(parsed.oficio || ""));
+    parsed.assunto_sugerido = garantirAssuntoSugerido(parsed.assunto_sugerido, assunto, {
+      descricao: descricaoLimpa,
+      local,
+      bairro,
+      orgao: secretariaDetectada,
+    });
     // O órgão validado na etapa administrativa é a única fonte dos metadados
     // e do encerramento; a redação não pode trocá-lo silenciosamente.
     parsed.secretaria_identificada = secretariaDetectada;
@@ -450,9 +456,16 @@ Regenere o ofício respeitando estas regras.`;
               .replace(/^\s*\{\s*"oficio"\s*:\s*"/, "")
               .replace(/["}\s,]+$/g, "")
               .trim();
+            parsed2.oficio = removerRegistroTecnicoInterno(parsed2.oficio);
             const divergentes2 = datasDivergentes(datasOriginais, extrairDatas(parsed2.oficio));
             if (divergentes2.length === 0) {
               parsed = { ...parsed, ...parsed2 };
+              parsed.assunto_sugerido = garantirAssuntoSugerido(parsed.assunto_sugerido, assunto, {
+                descricao: descricaoLimpa,
+                local,
+                bairro,
+                orgao: secretariaDetectada,
+              });
             } else {
               parsed.sugestoes_melhoria = parsed.sugestoes_melhoria || [];
               parsed.sugestoes_melhoria.push(`⚠️ Datas possivelmente divergentes do original: ${divergentes2.join(", ")}. Confira antes de enviar.`);

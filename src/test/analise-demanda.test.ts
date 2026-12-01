@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { analisarDemandaLocal, planejarDocumentos, removerRegistroTecnicoInterno, validarAnaliseSemantica } from "../../supabase/functions/_shared/analisarDemanda";
+import { analisarDemandaLocal, garantirAssuntoSugerido, planejarDocumentos, removerRegistroTecnicoInterno, validarAnaliseSemantica } from "../../supabase/functions/_shared/analisarDemanda";
 import { getDestinatario, getVocativo } from "../../supabase/functions/_shared/oficioUtils";
 
 describe("classificação com casos reais", () => {
@@ -81,5 +81,34 @@ describe("registro técnico interno", () => {
   it("preserva data relevante fornecida pelo cidadão", () => {
     const html = "<p>Em 07/11/2026, equipe esteve no local, mas o vazamento permanece.</p>";
     expect(removerRegistroTecnicoInterno(html)).toBe(html);
+  });
+
+  it("remove registro formalizado com data e hora em negrito (caso real 2397)", () => {
+    const html = "<p>O registro foi formalizado em <strong>23/11/2026, às 12:40</strong>, com envio de <strong>fotos e vídeos</strong> demonstrando a situação.</p>";
+    const limpo = removerRegistroTecnicoInterno(html);
+    expect(limpo).not.toContain("23/11/2026");
+    expect(limpo).not.toContain("12:40");
+    expect(limpo).toContain("fotos e vídeos");
+  });
+
+  it("preserva horário real do problema relatado pelo cidadão (caso real 2426)", () => {
+    const html = "<p>A <strong>Linha A144</strong>, no horário das <strong>6:20</strong>, no dia 25/11, não realizou a passagem prevista.</p>";
+    expect(removerRegistroTecnicoInterno(html)).toBe(html);
+  });
+});
+
+describe("assunto automático", () => {
+  it("usa o assunto sugerido pela IA e remove prefixos ou marcadores inválidos", () => {
+    expect(garantirAssuntoSugerido("Assunto: Capina na Rua X - Bairro não informado", "", {})).toBe("Capina na Rua X");
+  });
+
+  it("gera assunto fallback automático quando a IA devolve vazio", () => {
+    const assunto = garantirAssuntoSugerido("", "", {
+      descricao: "Limpeza de terreno baldio na Rua Paris",
+      bairro: "Tibery",
+      orgao: "Serviços Urbanos",
+    });
+    expect(assunto).toContain("Limpeza de terreno baldio na Rua Paris");
+    expect(assunto).toContain("Tibery");
   });
 });

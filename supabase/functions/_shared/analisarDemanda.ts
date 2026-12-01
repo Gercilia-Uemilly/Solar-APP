@@ -196,9 +196,63 @@ export function validarAnaliseSemantica(valor: any, local: AnaliseDemanda, entra
 }
 
 export function removerRegistroTecnicoInterno(html: string): string {
+  const dataHora = String.raw`(?:<(?:strong|b)>)?\d{1,2}[\/\-]\d{1,2}(?:[\/\-]\d{2,4})?(?:\s*,?\s*(?:às|as)\s+\d{1,2}[:h]\d{2})?(?:<\/(?:strong|b)>)?`;
+  const reInline = new RegExp(
+    `,?\\s*(?:em\\s+)?(?:registro|atendimento|protocolo)\\s+(?:realizado|datado|formalizado|efetuado|aberto|recebido)(?:\\s+(?:em|de|no\\s+dia))?\\s+${dataHora}\\s*,?`,
+    "gi",
+  );
+  const reFraseComEnvio = new RegExp(
+    `(?:O\\s+registro|A\\s+demanda|O\\s+atendimento)\\s+foi\\s+(?:formalizad[oa]|registrad[oa]|realizad[oa]|efetuad[oa]|recebid[oa])\\s+(?:em|no\\s+dia)\\s+${dataHora}\\s*,?\\s*com\\s+envio\\s+de\\s+`,
+    "gi",
+  );
+  const reFraseIsolada = new RegExp(
+    `(?:O\\s+registro|A\\s+demanda|O\\s+atendimento)\\s+foi\\s+(?:formalizad[oa]|registrad[oa]|realizad[oa]|efetuad[oa]|recebid[oa])\\s+(?:em|no\\s+dia)\\s+${dataHora}\\s*\\.?\\s*`,
+    "gi",
+  );
+  const reRegistradoEm = new RegExp(
+    `,?\\s*(?:registrad[oa]|formalizad[oa]|protocolad[oa]|recebid[oa])\\s+(?:em|no\\s+dia)\\s+${dataHora}\\s*,?`,
+    "gi",
+  );
+
   return (html || "")
-    .replace(/,?\s*em\s+registro\s+(?:realizado|datado)(?:\s+(?:em|de))?\s+\d{1,2}[\/\-]\d{1,2}(?:[\/\-]\d{2,4})?(?:\s*,?\s*às\s+\d{1,2}:\d{2})?\s*,?/gi, " ")
+    .replace(reFraseComEnvio, "Foram enviados registros com ")
+    .replace(reFraseIsolada, "")
+    .replace(reInline, " ")
+    .replace(reRegistradoEm, " ")
     .replace(/<p([^>]*)>\s*(?:a\s+demanda\s+foi\s+registrada|registro\s+técnico\s+interno)[^<]*\d{1,2}[\/\-]\d{1,2}(?:[\/\-]\d{2,4})?[^<]*<\/p>/gi, "")
+    .replace(/<p[^>]*>\s*<\/p>/gi, "")
     .replace(/[ \t]{2,}/g, " ")
-    .replace(/\s+([,.;])/g, "$1");
+    .replace(/\s+([,.;])/g, "$1")
+    .replace(/,\s*,+/g, ",")
+    .trim();
+}
+
+export function garantirAssuntoSugerido(
+  assuntoSugerido: string | undefined,
+  assuntoInformado: string | undefined,
+  entrada: { descricao?: string; local?: string; bairro?: string; orgao?: string },
+): string {
+  const limpar = (valor?: string) =>
+    (valor || "")
+      .replace(/^(?:assunto\s*:\s*)+/i, "")
+      .replace(/\s*[-–—]?\s*bairro\s+n[ãa]o\s+informado/gi, "")
+      .replace(/\s+/g, " ")
+      .trim();
+
+  const daIA = limpar(assuntoSugerido);
+  if (daIA.length >= 4) return daIA.slice(0, 120);
+
+  const informado = limpar(assuntoInformado);
+  if (informado.length >= 4) return informado.slice(0, 120);
+
+  const baseDescricao = limpar(entrada.descricao)
+    .split(/[.!?\n]/)[0]
+    ?.trim()
+    .slice(0, 75) || "";
+  const partes = [baseDescricao || (entrada.orgao ? `Solicitação — ${entrada.orgao}` : "Solicitação de providências")];
+  const bairroLimpo = limpar(entrada.bairro);
+  if (bairroLimpo && !partes[0].toLowerCase().includes(bairroLimpo.toLowerCase())) {
+    partes.push(bairroLimpo);
+  }
+  return partes.join(" - ").slice(0, 120);
 }

@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { callGemini, toGeminiMessages } from "../_shared/gemini.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -391,36 +392,9 @@ URGÊNCIA: ${urgencia || "Normal"}
 Gere a resposta como o Fabão responderia no WhatsApp. Use os scripts e respostas anteriores como base. Seja humano, empático, e dê uma solução concreta.`;
 
     // ═══ Chamar IA ═══
-    const OPENAI_API_KEY = Deno.env.get("OPENAI_API_KEY");
-    if (!OPENAI_API_KEY) {
-      throw new Error("OPENAI_API_KEY não configurada");
-    }
-
-    const aiResponse = await fetch("https://api.openai.com/v1/chat/completions", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "Authorization": `Bearer ${OPENAI_API_KEY}`,
-      },
-      body: JSON.stringify({
-        model: "gpt-4o",
-        max_tokens: 600,
-        temperature: 0.8,
-        messages: [
-          { role: "system", content: systemPrompt },
-          { role: "user", content: userPrompt },
-        ],
-      }),
-    });
-
-    if (!aiResponse.ok) {
-      const errText = await aiResponse.text();
-      console.error("OpenAI error:", aiResponse.status, errText);
-      throw new Error(`Erro na API de IA: ${aiResponse.status}`);
-    }
-
-    const aiData = await aiResponse.json();
-    const aiTexto = aiData.choices?.[0]?.message?.content?.trim() || "";
+    const { systemInstruction, messages } = toGeminiMessages(systemPrompt, userPrompt);
+    const aiData = await callGemini({ model: "openai/gpt-5.4-mini", systemInstruction, messages });
+    const aiTexto = (aiData.text || "").trim();
     const resposta = aiTexto ? cleanQuotedResponse(aiTexto) : buildFallback(solicitante, local, bairro);
 
     return new Response(JSON.stringify({

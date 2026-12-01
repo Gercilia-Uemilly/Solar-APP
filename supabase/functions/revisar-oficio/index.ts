@@ -1,6 +1,7 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { analisarDemandaLocal, removerRegistroTecnicoInterno } from "../_shared/analisarDemanda.ts";
+import { callGemini, toGeminiMessages } from "../_shared/gemini.ts";
 
 interface RevisaoErro {
   campo: string;
@@ -25,10 +26,10 @@ function auditarLocalmente(oficio: any): RevisaoErro[] {
   }
 
   const analise = analisarDemandaLocal({
-    texto: [oficio.assunto, textoPlano].filter(Boolean).join(" — "),
+    descricao: [oficio.assunto, textoPlano].filter(Boolean).join(" — "),
     assunto: oficio.assunto,
-    endereco: oficio.endereco_completo,
-    secretariaSelecionada: oficio.secretaria,
+    local: oficio.endereco_completo,
+    secretaria: oficio.secretaria,
     destinatario: oficio.destinatario,
   });
 
@@ -76,15 +77,6 @@ serve(async (req) => {
     const { data: { user: _u } } = await _sb.auth.getUser();
     if (!_u) {
       return new Response(JSON.stringify({ error: "Não autorizado" }), { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } });
-    }
-
-    const OPENAI_API_KEY = Deno.env.get("OPENAI_API_KEY");
-
-    if (!OPENAI_API_KEY) {
-      return new Response(
-        JSON.stringify({ error: "OPENAI_API_KEY nao configurada" }),
-        { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } }
-      );
     }
 
     const body = await req.json();
@@ -154,52 +146,26 @@ VOCATIVO: ${oficio.vocativo || "não informado"}
 TEXTO COMPLETO DO CORPO (HTML):
 ${oficio.conteudo || "vazio"}`;
 
-    const response = await fetch("https://api.openai.com/v1/chat/completions", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "Authorization": "Bearer " + OPENAI_API_KEY,
-      },
-      body: JSON.stringify({
-        model: "gpt-4o",
-        max_tokens: 4000,
-        temperature: 0,
-        messages: [
-          { role: "system", content: systemPrompt },
-          { role: "user", content: userPrompt },
-        ],
-      }),
-    });
-
-    if (!response.ok) {
-      const erro = await response.text();
-      console.error("OpenAI error:", response.status, erro);
-
-      if (response.status === 402 || response.status === 429) {
-        return new Response(
-          JSON.stringify({
-            aprovado: false,
-            indisponivel: true,
-            erros: errosLocais,
-            resumo: "Revisão automática indisponível (créditos de IA esgotados). Faça conferência manual antes de exportar.",
-          }),
-          { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
-        );
-      }
-
+    let texto = "";
+    try {
+      const { systemInstruction, messages } = toGeminiMessages(systemPrompt, userPrompt);
+      const aiRes = await callGemini({ model: "openai/gpt-5.5", systemInstruction, messages });
+      texto = aiRes.text || "";
+    } catch (aiErr: any) {
+      console.error("AI error in revisar-oficio:", aiErr);
+      const status = aiErr?.status;
       return new Response(
         JSON.stringify({
           aprovado: false,
           indisponivel: true,
           erros: errosLocais,
-          resumo: "Revisão automática indisponível no momento. Faça conferência manual antes de exportar.",
+          resumo: status === 402 || status === 429
+            ? "Revisão automática indisponível (limite de IA atingido). Faça conferência manual antes de exportar."
+            : "Revisão automática indisponível no momento. Faça conferência manual antes de exportar.",
         }),
         { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
       );
     }
-
-    const data = await response.json();
-    const texto = data.choices[0].message.content;
     const cleaned = texto.replace(/```json/g, "").replace(/```/g, "").trim();
 
     let resultado;

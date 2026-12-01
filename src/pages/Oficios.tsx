@@ -735,7 +735,10 @@ export default function Oficios() {
       setOficioHistory([oficioText]);
       setHistoryIndex(0);
       setEditedResposta(data.resposta_cidadao || "");
-      if (data.assunto_sugerido) setAssunto(data.assunto_sugerido);
+      if (data.assunto_sugerido) {
+        setAssuntoEditedInPreview(false);
+        setAssunto(data.assunto_sugerido);
+      }
       if (data.secretaria_identificada && !outraCidade) {
         const chave = resolverChaveSecretaria(data.secretaria_identificada);
         if (chave) setSecretaria(chave);
@@ -1806,7 +1809,7 @@ export default function Oficios() {
 
               <div>
                 <label className="text-xs font-medium text-muted-foreground mb-1 block">Assunto *</label>
-                <Input placeholder="Assunto do ofício" value={assunto} onChange={e => setAssunto(e.target.value)} className="bg-card border-border" />
+                <Input placeholder="Assunto do ofício (ou deixe em branco para gerar automático com IA)" value={assunto} onChange={e => setAssunto(e.target.value)} className="bg-card border-border" />
               </div>
 
               {secretaria === "Outro (campo livre)" && (
