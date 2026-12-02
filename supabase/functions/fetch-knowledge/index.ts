@@ -4,7 +4,7 @@ import { callGemini } from "../_shared/gemini.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-cron-token, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version",
 };
 
 function extractTag(xml: string, tag: string): string {
@@ -139,33 +139,43 @@ serve(async (req) => {
   }
 
   try {
-    const authHeader = req.headers.get("Authorization");
-    if (!authHeader?.startsWith("Bearer ")) {
-      return new Response(JSON.stringify({ error: "Não autorizado" }), { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } });
-    }
-    const _sb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_ANON_KEY")!, { global: { headers: { Authorization: authHeader } } });
-    const token = authHeader.replace("Bearer ", "");
-    let userId: string;
-    try {
-      const { data: claimsData, error: claimsErr } = await _sb.auth.getClaims(token);
-      if (claimsErr || !claimsData?.claims?.sub) {
-        console.error("getClaims failed:", claimsErr?.message, JSON.stringify(claimsData));
-        return new Response(JSON.stringify({ error: "Não autorizado" }), { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } });
-      }
-      userId = claimsData.claims.sub as string;
-    } catch (authErr: any) {
-      console.error("Auth error:", authErr?.message);
-      return new Response(JSON.stringify({ error: "Não autorizado" }), { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } });
-    }
-
     const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
     const supabaseKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
-
-    // Admin-only: check role before allowing knowledge base writes
     const adminCheckClient = createClient(supabaseUrl, supabaseKey);
-    const { data: isAdmin } = await adminCheckClient.rpc("is_admin", { _user_id: userId });
-    if (!isAdmin) {
-      return new Response(JSON.stringify({ error: "Apenas administradores podem acessar esta função" }), { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+
+    // Auth: aceita (a) token de cron validado no banco ou (b) usuário admin autenticado (interface)
+    const cronToken = req.headers.get("x-cron-token") || "";
+    let authorizedByCron = false;
+    if (cronToken) {
+      const { data: valid } = await adminCheckClient.rpc("cron_token_valid", { p_token: cronToken });
+      if (valid) authorizedByCron = true;
+    }
+
+    if (!authorizedByCron) {
+      const authHeader = req.headers.get("Authorization");
+      if (!authHeader?.startsWith("Bearer ")) {
+        return new Response(JSON.stringify({ error: "Não autorizado" }), { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+      }
+      const _sb = createClient(supabaseUrl, Deno.env.get("SUPABASE_ANON_KEY")!, { global: { headers: { Authorization: authHeader } } });
+      const token = authHeader.replace("Bearer ", "");
+      let userId: string;
+      try {
+        const { data: claimsData, error: claimsErr } = await _sb.auth.getClaims(token);
+        if (claimsErr || !claimsData?.claims?.sub) {
+          console.error("getClaims failed:", claimsErr?.message, JSON.stringify(claimsData));
+          return new Response(JSON.stringify({ error: "Não autorizado" }), { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+        }
+        userId = claimsData.claims.sub as string;
+      } catch (authErr: any) {
+        console.error("Auth error:", authErr?.message);
+        return new Response(JSON.stringify({ error: "Não autorizado" }), { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+      }
+
+      // Admin-only: check role before allowing knowledge base writes
+      const { data: isAdmin } = await adminCheckClient.rpc("is_admin", { _user_id: userId });
+      if (!isAdmin) {
+        return new Response(JSON.stringify({ error: "Apenas administradores podem acessar esta função" }), { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+      }
     }
 
     const body = await req.json();

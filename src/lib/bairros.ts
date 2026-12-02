@@ -75,6 +75,72 @@ const norm = (s: string) =>
     .replace(/\s+/g, " ")
     .trim();
 
+/** Frases comuns em ofícios que contêm nomes de bairros mas NÃO indicam o bairro da demanda */
+const FRASES_NAO_BAIRRO: RegExp[] = [
+  /\bcentro\s+(?:de\s+(?:saude|zoonoses|referencia|atendimento|especialidades|convivencia|educacao|reabilitacao|treinamento|triagem|controle|operacoes|abastecimento|apoio)|comunitario|esportivo|educacional|municipal|administrativo|social|cultural|cirurgico|medico|pop|dia|integrado|tecnico|de\s+esportes)\b/g,
+  /\b(?:estado\s+de|governo\s+de|uberlandia[\s,\-\/]+|mg[\s,\-\/]+)minas\s+gerais\b/g,
+  /\bbanco\s+do\s+brasil\b/g,
+  /\bpatrimonio\s+(?:publico|historico|cultural|municipal)\b/g,
+  /\bliberdade\s+(?:de\s+expressao|sindical|religiosa|provisoria)\b/g,
+];
+
+/** Nomes ambíguos que só devem casar em texto livre quando acompanhados de indicador explícito de bairro */
+const NOMES_AMBIGUOS = new Set([
+  "centro", "brasil", "aparecida", "planalto", "integracao", "liberdade",
+  "prosperidade", "maravilha", "mirante", "patrimonio", "panorama",
+  "gloria", "alvorada", "minas gerais", "parque do sabia", "zona leste",
+  "bom jesus", "cidade verde", "granada", "kennedy", "martins", "guarani",
+]);
+
+function limparFalsosPositivos(textoNorm: string): string {
+  let limpo = textoNorm;
+  for (const re of FRASES_NAO_BAIRRO) {
+    limpo = limpo.replace(re, " ");
+  }
+  return limpo.replace(/\s+/g, " ").trim();
+}
+
+function escapeRe(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function buscarBairroEmCampo(
+  valor: string | null | undefined,
+  opts: { exigirIndicadorExplicito?: boolean; bloquearAmbiguosSemIndicador?: boolean } = {}
+): string | null {
+  if (!valor || !valor.trim()) return null;
+  const alvo = limparFalsosPositivos(norm(valor));
+  if (!alvo) return null;
+
+  // 1. Primeiro procura menções explícitas ("bairro X", "setor X", "residencial X", "distrito de X")
+  for (const { key, canonical } of INDEX) {
+    if (key.length < 4) continue;
+    const k = escapeRe(key);
+    const reExplicito = new RegExp(`(?:^|[^a-z0-9])(?:bairro|setor|residencial|res\\.?|distrito\\s+de)\\s+${k}(?:[^a-z0-9]|$)`);
+    if (reExplicito.test(alvo)) return canonical;
+  }
+
+  if (opts.exigirIndicadorExplicito) {
+    // Também aceita formato de endereço explícito no corpo: "– <Bairro> – Uberlândia" ou ", <Bairro>, Uberlândia"
+    for (const { key, canonical } of INDEX) {
+      if (key.length < 4 || NOMES_AMBIGUOS.has(key)) continue;
+      const k = escapeRe(key);
+      const reEnd = new RegExp(`(?:,|–|-|/)\\s*${k}\\s*(?:,|–|-|/)\\s*uberlandia\\b`);
+      if (reEnd.test(alvo)) return canonical;
+    }
+    return null;
+  }
+
+  // 2. Busca geral no campo estruturado (endereço / local / assunto)
+  for (const { key, canonical } of INDEX) {
+    if (key.length < 4) continue;
+    if (opts.bloquearAmbiguosSemIndicador && NOMES_AMBIGUOS.has(key)) continue;
+    const re = new RegExp(`(?:^|[^a-z0-9])${escapeRe(key)}(?:[^a-z0-9]|$)`);
+    if (re.test(alvo)) return canonical;
+  }
+  return null;
+}
+
 /** Índice: forma normalizada → nome canônico (ordenado do mais longo para o mais curto) */
 const INDEX: { key: string; canonical: string }[] = (() => {
   const map = new Map<string, string>();
@@ -108,7 +174,11 @@ export interface OficioBairroFonte {
 
 /**
  * Descobre o bairro real de um ofício.
- * Ordem: campo bairro limpo → busca do dicionário dentro de bairro/endereço/local/assunto.
+ * Ordem de prioridade:
+ * 1) campo `bairro` (correspondência exata ou dicionário dentro do próprio campo)
+ * 2) campos estruturados de localização (`endereco_completo`, `local_demanda`)
+ * 3) `assunto` (sem nomes genéricos soltos)
+ * 4) `conteudo` (somente com menção explícita de bairro/setor/residencial/endereço)
  */
 export function resolverBairro(o: OficioBairroFonte): string {
   const bruto = (o.bairro || "").trim();
@@ -118,17 +188,23 @@ export function resolverBairro(o: OficioBairroFonte): string {
     if (direto) return direto.canonical;
   }
 
-  const textos = [bruto, o.endereco_completo, o.local_demanda, o.assunto, o.conteudo]
-    .filter(Boolean)
-    .join(" | ");
-  if (textos.trim()) {
-    const alvo = ` ${norm(textos)} `;
-    for (const { key, canonical } of INDEX) {
-      if (key.length < 4) continue;
-      const re = new RegExp(`(^|[^a-z0-9])${key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}([^a-z0-9]|$)`);
-      if (re.test(alvo)) return canonical;
-    }
-  }
+  // 1) Dicionário dentro do próprio campo `bairro` (ex.: "Rua X - Santa Mônica")
+  const noBairro = buscarBairroEmCampo(bruto);
+  if (noBairro) return noBairro;
+
+  // 2) Campos estruturados de endereço/local
+  const noEndereco = buscarBairroEmCampo(o.endereco_completo);
+  if (noEndereco) return noEndereco;
+  const noLocal = buscarBairroEmCampo(o.local_demanda, { bloquearAmbiguosSemIndicador: true });
+  if (noLocal) return noLocal;
+
+  // 3) Assunto (bloqueia nomes genéricos sem indicador explícito "bairro X")
+  const noAssunto = buscarBairroEmCampo(o.assunto, { bloquearAmbiguosSemIndicador: true });
+  if (noAssunto) return noAssunto;
+
+  // 4) Corpo do texto: somente com indicador explícito ("bairro X", "residencial X", etc.)
+  const noConteudo = buscarBairroEmCampo(o.conteudo, { exigirIndicadorExplicito: true });
+  if (noConteudo) return noConteudo;
 
   // Nome curto não reconhecido, mas que não é logradouro: aceita como bairro informado
   if (bruto && !pareceLogradouro(bruto) && bruto.length <= 35 && !/^(teste|x|\d+)$/i.test(bruto)) {

@@ -28,8 +28,17 @@ export function useFileTransfer() {
     };
     const paste = (event: ClipboardEvent) => {
       if (event.defaultPrevented) return;
-      const files = Array.from(event.clipboardData?.files || []);
-      if (!files.length) return; // Leave ordinary text paste untouched.
+      const rawFiles = Array.from(event.clipboardData?.files || []);
+      if (!rawFiles.length) return; // Leave ordinary text paste untouched.
+      const now = Date.now();
+      const files = rawFiles.map((file, idx) => {
+        if (file.type.startsWith("image/") && (!file.name || /^image\.(png|jpe?g|webp|gif)$/i.test(file.name))) {
+          const ext = (file.type.split("/")[1] || "png").replace("jpeg", "jpg");
+          const suffix = rawFiles.length > 1 ? `-${idx + 1}` : "";
+          return new File([file], `print-${now}${suffix}.${ext}`, { type: file.type, lastModified: file.lastModified });
+        }
+        return file;
+      });
       const input = chooseInput(event.target, files, true);
       if (!input) return;
       event.preventDefault();

@@ -1,5 +1,17 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import {
+  CONTENT_WIDTH_EMU,
+  CONTENT_HEIGHT_EMU,
+  MAX_SINGLE_HEIGHT,
+  MAX_SIDE_WIDTH,
+  IMG_GAP_EMU,
+  EMU_PER_TWIP,
+  TABLE_COL_WIDTH_EMU,
+  isLandscape,
+  groupImagesForTable,
+  computeTableRowMetrics,
+} from "../_shared/anexoLayout.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -237,24 +249,6 @@ function getImageDimensions(data: Uint8Array, type: string): { width: number; he
   return null;
 }
 
-// ── A4 content area in EMU ──────────────────────────────────────────────────
-// A4 = 21cm x 29.7cm, margins: left 3cm, right 2cm, top 3cm, bottom 2cm
-// Content: 16cm wide x 24.7cm tall
-// 1cm = 360,000 EMU
-const CONTENT_WIDTH_EMU = 5_760_000;  // 16cm
-const CONTENT_HEIGHT_EMU = 8_892_000; // 24.7cm
-const MAX_SINGLE_HEIGHT = 7_200_000;  // ~20cm max for single image
-const MAX_SIDE_WIDTH = 2_700_000;     // ~7.5cm per image side by side
-const MAX_SIDE_HEIGHT = 7_200_000;    // ~20cm max height for side by side
-const MAX_GRID_HEIGHT = 4_140_000;    // ~11.5cm max per image in grid
-const IMG_GAP_EMU = 144_000;          // 0.4cm gap
-const EMU_PER_TWIP = 635;
-const TABLE_COL_WIDTH_EMU = Math.floor(CONTENT_WIDTH_EMU / 2);
-
-function isLandscape(w: number, h: number): boolean {
-  return w >= h;
-}
-
 /**
  * Scale image to fit within a box while maintaining aspect ratio (contain behavior).
  */
@@ -419,26 +413,10 @@ function makeImageTableXml(
   // Agrupa em linhas: paisagem ocupa a linha inteira; retratos vão em pares.
   // Evita paisagem espremida numa célula estreita ao lado de um retrato alto
   // (causa do desalinhamento com orientações mistas).
-  const groups: { rId: string; idx: number; width: number; height: number }[][] = [];
-  if (isGrid) {
-    let pending: typeof images = [];
-    for (const img of images) {
-      if (isLandscape(img.width, img.height)) {
-        groups.push([img]);
-      } else {
-        pending.push(img);
-        if (pending.length === 2) { groups.push(pending); pending = []; }
-      }
-    }
-    if (pending.length) groups.push(pending);
-  } else {
-    for (let i = 0; i < images.length; i += 2) groups.push(images.slice(i, i + 2));
-  }
-  const fitRowHeight = Math.floor((CONTENT_HEIGHT_EMU - IMG_GAP_EMU * groups.length) / Math.max(1, groups.length));
-  const slotMaxHeight = Math.min(isGrid ? MAX_GRID_HEIGHT : MAX_SIDE_HEIGHT, fitRowHeight);
-  // Altura fixa da linha (em twips) para que todos os slots tenham o MESMO tamanho visual
-  const rowHeightTwips = Math.round((slotMaxHeight + IMG_GAP_EMU) / EMU_PER_TWIP);
-  for (const pair of groups) {
+  const groups = groupImagesForTable(images);
+  const { slotMaxHeight, rowHeightTwips } = computeTableRowMetrics(groups.length, isGrid);
+  for (const [rowIdx, pair] of groups.entries()) {
+    const applyBreakOnFirstCell = pageBreakBefore && rowIdx === 0;
     // Linha com apenas 1 imagem: ocupa as duas colunas (gridSpan=2), contain.
     if (pair.length === 1) {
       const img = pair[0];
@@ -455,6 +433,7 @@ function makeImageTableXml(
     </w:tcPr>
     <w:p>
       <w:pPr>
+        ${applyBreakOnFirstCell ? "<w:pageBreakBefore/>" : ""}
         <w:jc w:val="center"/>
         <w:spacing w:before="0" w:after="0" w:line="240" w:lineRule="auto"/>
       </w:pPr>
@@ -466,8 +445,9 @@ function makeImageTableXml(
     }
     const cells = [0, 1].map((cellIndex) => {
       const img = pair[cellIndex];
+      const breakHere = applyBreakOnFirstCell && cellIndex === 0;
       if (!img) {
-        return makeImageTableCellXml("", W);
+        return makeImageTableCellXml("", W, breakHere);
       }
 
       const maxWidth = MAX_SIDE_WIDTH;
@@ -475,7 +455,7 @@ function makeImageTableXml(
       // contain: preserva imagem inteira (sem corte, sem distorção) e centralizada no slot
       const fit = containFit(img.width, img.height, maxWidth, maxHeight);
       const run = makeImageRunXml(img.rId, fit.cx, fit.cy, img.idx, A_NS, PIC_NS);
-      return makeImageTableCellXml(run, W);
+      return makeImageTableCellXml(run, W, breakHere);
     });
 
     rows.push(`
@@ -509,17 +489,11 @@ function makeImageTableXml(
     <w:gridCol w:w="${Math.round(TABLE_COL_WIDTH_EMU / EMU_PER_TWIP)}"/>
     <w:gridCol w:w="${Math.round(TABLE_COL_WIDTH_EMU / EMU_PER_TWIP)}"/>
   </w:tblGrid>
-  ${pageBreakBefore ? `<w:tr><w:trPr><w:cantSplit/></w:trPr>
-  <w:tc>
-    <w:tcPr><w:gridSpan w:val="2"/></w:tcPr>
-    <w:p><w:pPr><w:pageBreakBefore/></w:pPr></w:p>
-  </w:tc>
-</w:tr>` : ""}
   ${rows.join("\n")}
 </w:tbl>`;
 }
 
-function makeImageTableCellXml(content: string, W: string): string {
+function makeImageTableCellXml(content: string, W: string, pageBreakBefore = false): string {
   return `
 <w:tc>
   <w:tcPr>
@@ -528,6 +502,7 @@ function makeImageTableCellXml(content: string, W: string): string {
   </w:tcPr>
   <w:p>
     <w:pPr>
+      ${pageBreakBefore ? "<w:pageBreakBefore/>" : ""}
       <w:jc w:val="center"/>
       <w:spacing w:before="0" w:after="0" w:line="240" w:lineRule="auto"/>
     </w:pPr>

@@ -1899,7 +1899,7 @@ export default function Oficios() {
                   </section>
                 )}
 
-                <div className="flex flex-wrap gap-2 mt-2" data-file-upload data-file-upload-disabled={importandoArquivo} tabIndex={0}>
+                <div className="flex flex-wrap gap-2 mt-2" data-file-upload data-file-upload-explicit data-file-upload-disabled={importandoArquivo} tabIndex={0}>
                   <Button type="button" variant="outline" size="sm" onClick={handleUsarTextoExato} className="border-border">
                     <FileText size={14} className="mr-1" /> Usar este texto sem IA
                   </Button>

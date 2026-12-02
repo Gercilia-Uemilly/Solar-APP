@@ -55,6 +55,24 @@ describe("file transfers", () => {
     fireEvent.paste(view.getByLabelText("Text"), { clipboardData: { files: [images[0]] } });
     expect(input.files?.length).toBe(1);
   });
+  it("renames pasted clipboard screenshots (image.png) to print-<timestamp>.png from a textarea", () => {
+    const view = render(<Harness />);
+    const input = view.getByLabelText("Images").querySelector("input");
+    if (!input) throw new Error("Missing input");
+    const screenshot = new File(["img"], "image.png", { type: "image/png" });
+    fireEvent.paste(view.getByLabelText("Text"), { clipboardData: { files: [screenshot] } });
+    expect(input.files?.length).toBe(1);
+    expect(input.files?.[0]?.name).toMatch(/^print-\d+\.png$/);
+  });
+  it("routes pasted PDF from textarea to dropzone when another upload area is marked explicit", () => {
+    const view = render(<Harness />);
+    const other = view.getByLabelText("Images");
+    other.setAttribute("data-file-upload-explicit", "");
+    other.querySelector("input")?.setAttribute("accept", ".pdf");
+    fireEvent.paste(view.getByLabelText("Text"), { clipboardData: { files: [pdf()] } });
+    expect(view.getByLabelText("PDF").querySelector("input")?.files?.length).toBe(1);
+    expect(other.querySelector("input")?.files?.length).toBe(0);
+  });
   it("does not choose arbitrarily between two compatible areas", () => {
     const view = render(<Harness />);
     const area = view.getByLabelText("Images");

@@ -18,7 +18,7 @@ const REGRAS: Regra[] = [
   { tipo: "Limpeza urbana / Capina", termos: ["capina", "roçada", "rocada", "mato alto", "limpeza", "varricao", "varrição", "entulho", "lixo", "residuo", "podas", "poda de arvore", "poda", "umectac", "poeira", "lote sujo", "terreno baldio"] },
   { tipo: "Água e esgoto", termos: ["esgoto", "agua", "vazamento", "dmae", "rede de agua", "boca de lobo", "galeria", "drenagem", "alagamento", "enchente", "caixa-d", "caixa d agua", "hidrometro", "erosao"] },
   { tipo: "Trânsito e mobilidade", termos: ["semaforo", "faixa de pedestre", "lombada", "quebra-mola", "sinalizac", "sinalizacao viaria", "transito", "estacionamento", "onibus", "linha de onibus", "frota", "ponto de onibus", "abrigo de onibus", "transporte", "velocidade", "seguranca viaria", "mobilidade", "itinerario", "tarifa"] },
-  { tipo: "Saúde", termos: ["saude", "ubs", "posto de saude", "consulta", "exame", "cirurgia", "medicament", "remedio", "hospital", "uai", "caps", "vacina", "dentista", "fisioterapia", "samu", "leito", "mg", "farmacia"] },
+  { tipo: "Saúde", termos: ["saude", "ubs", "posto de saude", "consulta", "exame", "cirurgia", "medicament", "remedio", "hospital", "uai", "caps", "vacina", "dentista", "fisioterapia", "samu", "leito", "farmacia"] },
   { tipo: "Educação", termos: ["escola", "creche", "emei", "educac", "vaga escolar", "merenda", "professor", "uniforme escolar", "toldo na escola", "quadra escolar"] },
   { tipo: "Assistência social", termos: ["cras", "creas", "cesta basica", "assistencia social", "beneficio", "aluguel social", "populacao de rua", "abrigo", "vulnerabilidade"] },
   { tipo: "Segurança pública", termos: ["seguranca", "guarda municipal", "policia", "camera", "videomonitoramento", "furto", "roubo", "vandalismo", "linha ferrea", "trilho"] },
@@ -34,6 +34,23 @@ const REGRAS: Regra[] = [
 
 export const TIPO_DEMANDA_OUTROS = "Outros / Não classificado";
 
+function escapeRegex(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function termoCombina(texto: string, termoBruto: string): boolean {
+  const termo = normalizar(termoBruto).trim();
+  if (!termo) return false;
+  const escaped = escapeRegex(termo);
+  // Siglas e palavras curtas (<= 4 letras) exigem palavra inteira para evitar falsos positivos
+  // como "uai" em "atuais" ou "ubs" em "substituir".
+  if (termo.length <= 4 && !termo.includes(" ")) {
+    return new RegExp(`(?:^|[^a-z0-9])${escaped}(?:[^a-z0-9]|$)`).test(texto);
+  }
+  // Termos mais longos (incluindo radicais como "asfalt", "iluminac") exigem início de palavra.
+  return new RegExp(`(?:^|[^a-z0-9])${escaped}`).test(texto);
+}
+
 export function classificarTipoDemanda(...textos: (string | null | undefined)[]): string {
   const texto = normalizar(textos.filter(Boolean).join(" "));
   if (!texto.trim()) return TIPO_DEMANDA_OUTROS;
@@ -41,7 +58,7 @@ export function classificarTipoDemanda(...textos: (string | null | undefined)[])
   for (const regra of REGRAS) {
     let score = 0;
     for (const termo of regra.termos) {
-      if (texto.includes(normalizar(termo))) score += termo.length;
+      if (termoCombina(texto, termo)) score += termo.length;
     }
     if (score > 0 && (!melhor || score > melhor.score)) melhor = { tipo: regra.tipo, score };
   }
