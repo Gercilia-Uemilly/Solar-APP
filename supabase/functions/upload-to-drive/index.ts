@@ -1,5 +1,11 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import {
+  buildExistingFileQuery,
+  isSameDriveFileContent,
+  withUploadLock,
+  type ExistingDriveFile,
+} from "../_shared/driveDedupe.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -173,6 +179,105 @@ async function verifyDriveFile(
   };
 }
 
+async function findExistingFileInFolder(
+  accessToken: string,
+  fileName: string,
+  folderId: string | null,
+): Promise<ExistingDriveFile | null> {
+  try {
+    const q = buildExistingFileQuery(fileName, folderId);
+    const url = new URL("https://www.googleapis.com/drive/v3/files");
+    url.searchParams.set("q", q);
+    url.searchParams.set("fields", "files(id,name,webViewLink,size,sha256Checksum,mimeType,modifiedTime)");
+    url.searchParams.set("orderBy", "modifiedTime desc");
+    url.searchParams.set("pageSize", "1");
+    url.searchParams.set("supportsAllDrives", "true");
+    url.searchParams.set("includeItemsFromAllDrives", "true");
+
+    const resp = await fetch(url.toString(), {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    });
+    if (!resp.ok) {
+      console.warn(`Busca de arquivo existente no Drive falhou (${resp.status}) — seguindo com upload normal.`);
+      return null;
+    }
+    const data = await resp.json();
+    const files = Array.isArray(data?.files) ? data.files : [];
+    return files[0] ?? null;
+  } catch (e) {
+    console.warn(`Erro ao consultar duplicidade no Drive: ${e instanceof Error ? e.message : String(e)}`);
+    return null;
+  }
+}
+
+function buildMultipartBody(
+  metadata: Record<string, unknown>,
+  fileBytes: Uint8Array,
+  mimeType: string,
+): { body: Uint8Array; boundary: string } {
+  const boundary = "===BOUNDARY===";
+  const metadataPart = JSON.stringify(metadata);
+  const encoder = new TextEncoder();
+  const parts = [
+    encoder.encode(
+      `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${metadataPart}\r\n--${boundary}\r\nContent-Type: ${mimeType}\r\n\r\n`
+    ),
+    fileBytes,
+    encoder.encode(`\r\n--${boundary}--`),
+  ];
+
+  const totalLength = parts.reduce((sum, p) => sum + p.length, 0);
+  const body = new Uint8Array(totalLength);
+  let offset = 0;
+  for (const part of parts) {
+    body.set(part, offset);
+    offset += part.length;
+  }
+  return { body, boundary };
+}
+
+async function updateDriveFile(
+  accessToken: string,
+  existingFileId: string,
+  fileBytes: Uint8Array,
+  fileName: string,
+  mimeType: string,
+  description?: string,
+  operadorNome?: string,
+  operadorEmail?: string,
+): Promise<{ id: string; webViewLink: string }> {
+  const metadata: Record<string, unknown> = {
+    name: fileName,
+    description: description || "",
+  };
+  if (operadorNome || operadorEmail) {
+    metadata.properties = {
+      ...(operadorNome ? { operador_nome: operadorNome } : {}),
+      ...(operadorEmail ? { operador_email: operadorEmail } : {}),
+    };
+  }
+
+  const { body, boundary } = buildMultipartBody(metadata, fileBytes, mimeType);
+  const resp = await fetch(
+    `https://www.googleapis.com/upload/drive/v3/files/${encodeURIComponent(existingFileId)}?uploadType=multipart&fields=id,webViewLink,size,sha256Checksum,mimeType&supportsAllDrives=true`,
+    {
+      method: "PATCH",
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        "Content-Type": `multipart/related; boundary=${boundary}`,
+      },
+      body,
+    }
+  );
+
+  if (!resp.ok) {
+    const errText = await resp.text();
+    throw new Error(`Drive update error: ${resp.status} ${errText}`);
+  }
+
+  return resp.json();
+}
+
 async function uploadToDrive(
   accessToken: string,
   fileBytes: Uint8Array,
@@ -196,24 +301,7 @@ async function uploadToDrive(
     };
   }
 
-  const boundary = "===BOUNDARY===";
-  const metadataPart = JSON.stringify(metadata);
-  const encoder = new TextEncoder();
-  const parts = [
-    encoder.encode(
-      `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${metadataPart}\r\n--${boundary}\r\nContent-Type: ${mimeType}\r\n\r\n`
-    ),
-    fileBytes,
-    encoder.encode(`\r\n--${boundary}--`),
-  ];
-
-  const totalLength = parts.reduce((sum, p) => sum + p.length, 0);
-  const body = new Uint8Array(totalLength);
-  let offset = 0;
-  for (const part of parts) {
-    body.set(part, offset);
-    offset += part.length;
-  }
+  const { body, boundary } = buildMultipartBody(metadata, fileBytes, mimeType);
 
   const resp = await fetch(
     "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,webViewLink,size,sha256Checksum,mimeType&supportsAllDrives=true",
@@ -332,10 +420,13 @@ serve(async (req) => {
     const operadorNome = metadata.operadorNome || "";
     const operadorEmail = metadata.operadorEmail || userEmail || "";
     const description = `Criado por: ${operadorNome || userEmail}${operadorEmail ? ` (${operadorEmail})` : ""}`;
+    const localSha256 = await sha256Hex(fileBytes);
 
     // 4. Upload with the CORRECT user's token — try target folder, fallback to gabinete, then root
     let driveResult: { id: string; webViewLink: string };
     let uploadMode = "pasta_usuario";
+    let reusedExisting = false;
+    let updatedExisting = false;
 
     const foldersToTry = [
       ...(targetFolder ? [{ id: targetFolder, label: "pasta_usuario" }] : []),
@@ -346,17 +437,54 @@ serve(async (req) => {
     let lastError: string = "";
     for (const folder of foldersToTry) {
       try {
-        console.log(`Tentando upload de ${fileName} para ${folder.label} (${folder.id || "raiz"}) com ${userToken.googleEmail}`);
-        driveResult = await uploadToDrive(
-          userToken.accessToken,
-          fileBytes,
-          fileName,
-          mimeType,
-          folder.id,
-          description,
-          operadorNome,
-          operadorEmail,
-        );
+        const lockKey = `${folder.id || "root"}::${fileName}`;
+        const result = await withUploadLock(lockKey, async () => {
+          console.log(`Tentando upload de ${fileName} para ${folder.label} (${folder.id || "raiz"}) com ${userToken.googleEmail}`);
+          const existing = await findExistingFileInFolder(userToken.accessToken, fileName, folder.id);
+          if (existing && isSameDriveFileContent(existing, fileBytes.byteLength, localSha256)) {
+            console.log(`Arquivo idêntico já existe no Drive (${existing.id}) — evitando duplicação.`);
+            return {
+              drive: {
+                id: existing.id,
+                webViewLink: existing.webViewLink || `https://drive.google.com/file/d/${existing.id}/view`,
+              },
+              reused: true,
+              updated: false,
+            };
+          }
+          if (existing?.id) {
+            try {
+              console.log(`Substituindo arquivo existente ${fileName} (${existing.id}) no Drive para evitar duplicação.`);
+              const updated = await updateDriveFile(
+                userToken.accessToken,
+                existing.id,
+                fileBytes,
+                fileName,
+                mimeType,
+                description,
+                operadorNome,
+                operadorEmail,
+              );
+              return { drive: updated, reused: false, updated: true };
+            } catch (patchErr) {
+              console.warn(`Falha ao atualizar arquivo existente (${existing.id}), criando novo: ${patchErr instanceof Error ? patchErr.message : String(patchErr)}`);
+            }
+          }
+          const created = await uploadToDrive(
+            userToken.accessToken,
+            fileBytes,
+            fileName,
+            mimeType,
+            folder.id,
+            description,
+            operadorNome,
+            operadorEmail,
+          );
+          return { drive: created, reused: false, updated: false };
+        });
+        driveResult = result.drive;
+        reusedExisting = result.reused;
+        updatedExisting = result.updated;
         uploadMode = folder.label;
         lastError = "";
         break;
@@ -382,7 +510,6 @@ serve(async (req) => {
       throw new Error(`Todas as tentativas de upload falharam. Último erro: ${lastError}`);
     }
     console.log(`Uploaded! File ID: ${driveResult!.id}, modo: ${uploadMode}`);
-    const localSha256 = await sha256Hex(fileBytes);
     const integrity = await verifyDriveFile(
       userToken.accessToken,
       driveResult!.id,
@@ -399,6 +526,8 @@ serve(async (req) => {
         uploadMode,
         googleEmail: userToken.googleEmail,
         integrity,
+        reusedExisting,
+        updatedExisting,
         message: uploadMode === "raiz"
           ? `Arquivo salvo no Google Drive (raiz) com a conta de ${userToken.googleEmail}!`
           : `Arquivo salvo na pasta do ${uploadMode} com a conta de ${userToken.googleEmail}!`,

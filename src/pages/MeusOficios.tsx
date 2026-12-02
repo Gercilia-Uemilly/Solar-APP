@@ -77,11 +77,14 @@ export default function MeusOficios() {
   const [dateFrom, setDateFrom] = useState<Date | undefined>();
   const [dateTo, setDateTo] = useState<Date | undefined>();
   const [isUploading, setIsUploading] = useState(false);
+  const uploadingDriveRef = useRef(false);
   const [profileName, setProfileName] = useState<string>("");
   const [exportConfirmOficio, setExportConfirmOficio] = useState<OficioRow | null>(null);
   const [isExportingAll, setIsExportingAll] = useState(false);
+  const exportingAllRef = useRef(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [isBatchUploading, setIsBatchUploading] = useState(false);
+  const batchUploadingRef = useRef(false);
   const TIPOS_ESPECIAIS = ["Requerimento", "Outro", "Zap"];
   const isEspecial = (o: OficioRow) => TIPOS_ESPECIAIS.some(t => (o.assunto || "").toLowerCase().includes(t.toLowerCase()) || ((o as any).tipo_demanda || "").toLowerCase().includes(t.toLowerCase()));
   const { revisaoResult, revisaoLoading, revisaoOpen, setRevisaoOpen, revisarOficio, resetRevisao } = useRevisaoOficio();
@@ -468,10 +471,14 @@ export default function MeusOficios() {
     };
   };
 
-  const handleUploadToDrive = async (oficio: OficioRow) => {
+  const handleUploadToDrive = async (oficio: OficioRow, fromBatch = false) => {
     if (!oficio.conteudo) {
       toast({ title: "Sem conteúdo", description: "Gere o texto do ofício antes de enviar.", variant: "destructive" });
       return;
+    }
+    if (!fromBatch) {
+      if (uploadingDriveRef.current) return;
+      uploadingDriveRef.current = true;
     }
     setIsUploading(true);
     try {
@@ -555,6 +562,9 @@ export default function MeusOficios() {
     } catch (e: any) {
       toast({ title: "Erro ao enviar", description: e.message || "Tente novamente.", variant: "destructive" });
     } finally {
+      if (!fromBatch) {
+        uploadingDriveRef.current = false;
+      }
       setIsUploading(false);
     }
   };
@@ -576,32 +586,40 @@ export default function MeusOficios() {
   };
 
   const handleBatchUploadToDrive = async () => {
+    if (batchUploadingRef.current) return;
     const selected = oficios.filter(o => selectedIds.has(o.id) && o.conteudo);
     if (selected.length === 0) {
       toast({ title: "Nenhum ofício válido selecionado", description: "Selecione ofícios com conteúdo gerado.", variant: "destructive" });
       return;
     }
+    batchUploadingRef.current = true;
     setIsBatchUploading(true);
     let ok = 0;
     let fail = 0;
-    for (const oficio of selected) {
-      try {
-        await handleUploadToDrive(oficio);
-        ok++;
-      } catch {
-        fail++;
+    try {
+      for (const oficio of selected) {
+        try {
+          await handleUploadToDrive(oficio, true);
+          ok++;
+        } catch {
+          fail++;
+        }
       }
+    } finally {
+      batchUploadingRef.current = false;
+      setIsBatchUploading(false);
     }
-    setIsBatchUploading(false);
     setSelectedIds(new Set());
     toast({ title: `Lote concluído`, description: `${ok} enviado(s)${fail > 0 ? `, ${fail} erro(s)` : ""}` });
   };
 
   const handleExportAll = async (oficio: OficioRow) => {
+    if (exportingAllRef.current) return;
     if (!oficio.conteudo) {
       toast({ title: "Sem conteúdo", description: "Gere o texto do ofício antes de exportar.", variant: "destructive" });
       return;
     }
+    exportingAllRef.current = true;
     setIsExportingAll(true);
     try {
       const { data: { session } } = await supabase.auth.getSession();
@@ -702,6 +720,7 @@ export default function MeusOficios() {
     } catch (e: any) {
       toast({ title: "Erro ao exportar", description: e.message || "Tente novamente.", variant: "destructive" });
     } finally {
+      exportingAllRef.current = false;
       setIsExportingAll(false);
     }
   };

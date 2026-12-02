@@ -1252,13 +1252,18 @@ export default function Oficios() {
   const [isExportingWord, setIsExportingWord] = useState(false);
   const [isExportingPdf, setIsExportingPdf] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
+  const uploadingDriveRef = useRef(false);
   const [driveSalvo, setDriveSalvo] = useState(false);
 
 
-  const handleUploadToDrive = async (oficio: OficioRow) => {
+  const handleUploadToDrive = async (oficio: OficioRow, alreadyLocked = false) => {
     if (!editedOficio && !oficio.conteudo) {
       toast({ title: "Sem conteúdo", description: "Gere o texto do ofício antes de enviar.", variant: "destructive" });
       return;
+    }
+    if (!alreadyLocked) {
+      if (uploadingDriveRef.current) return;
+      uploadingDriveRef.current = true;
     }
     setIsUploading(true);
     try {
@@ -1336,6 +1341,9 @@ export default function Oficios() {
     } catch (e: any) {
       toast({ title: "Erro ao enviar", description: e.message || "Tente novamente.", variant: "destructive" });
     } finally {
+      if (!alreadyLocked) {
+        uploadingDriveRef.current = false;
+      }
       setIsUploading(false);
     }
   };
@@ -2191,31 +2199,40 @@ export default function Oficios() {
                   {isExportingPdf ? <Loader2 size={14} className="mr-1 animate-spin" /> : <Download size={14} className="mr-1" />} PDF
                 </Button>
                 <Button size="sm" variant="default" disabled={isUploading} onClick={async () => {
+                  if (uploadingDriveRef.current) return;
                   if (!editedOficio) {
-                    toast({ title: "⚠️ Sem conteúdo", description: "Gere ou digite o texto do ofício antes de enviar ao Drive." });
+                    toast({ title: "⚠️ Sem conteúdo", description: "Gere ou digite o texto do ofício antes de enviar ao Drive.", variant: "destructive" });
+                    return;
                   }
-                  // Auto-save before upload to ensure preview edits are persisted
-                  const savedId = await handleCreate(false);
-                  const snap = getPreviewEditableSnapshot();
-                  const tempOficio: OficioRow = {
-                    id: savedId || editingOficioId || "",
-                    numero: snap.numero || numero || null,
-                    assunto: snap.assunto || assunto || "",
-                    destinatario: snap.destinatario || destinatario || "",
-                    status: "Rascunho" as string,
-                    conteudo: editedOficio,
-                    resposta_cidadao: null,
-                    author_id: user?.id || "",
-                    created_at: new Date().toISOString(),
-                    cargo_destinatario: snap.cargoDestinatario || cargoDestinatario || null,
-                    local_demanda: localDemanda || null,
-                    bairro: enderecoCompleto || bairro || null,
-                    solicitante: solicitante || null,
-                    contato_solicitante: contatoSolicitante || null,
-                    data_geracao: dataGeracao || null,
-                    ano: new Date().getFullYear(),
-                  };
-                  await handleUploadToDrive(tempOficio);
+                  uploadingDriveRef.current = true;
+                  setIsUploading(true);
+                  try {
+                    // Auto-save before upload to ensure preview edits are persisted
+                    const savedId = await handleCreate(false);
+                    const snap = getPreviewEditableSnapshot();
+                    const tempOficio: OficioRow = {
+                      id: savedId || editingOficioId || "",
+                      numero: snap.numero || numero || null,
+                      assunto: snap.assunto || assunto || "",
+                      destinatario: snap.destinatario || destinatario || "",
+                      status: "Rascunho" as string,
+                      conteudo: editedOficio,
+                      resposta_cidadao: null,
+                      author_id: user?.id || "",
+                      created_at: new Date().toISOString(),
+                      cargo_destinatario: snap.cargoDestinatario || cargoDestinatario || null,
+                      local_demanda: localDemanda || null,
+                      bairro: enderecoCompleto || bairro || null,
+                      solicitante: solicitante || null,
+                      contato_solicitante: contatoSolicitante || null,
+                      data_geracao: dataGeracao || null,
+                      ano: new Date().getFullYear(),
+                    };
+                    await handleUploadToDrive(tempOficio, true);
+                  } finally {
+                    uploadingDriveRef.current = false;
+                    setIsUploading(false);
+                  }
                 }}>
                   {isUploading ? <Loader2 size={14} className="mr-1 animate-spin" /> : <CloudUpload size={14} className="mr-1" />} Drive
                 </Button>
