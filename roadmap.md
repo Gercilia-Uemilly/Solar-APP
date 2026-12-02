@@ -1,5 +1,6 @@
 # Roadmap
 
+- [x] Localizar o ofício 434 da operadora Kellem: número usado em 20/03/2026 por Gercilia Uemilly, sem documento vinculado, registro na lixeira ou backup; primeiro ofício da Kellen é o 616, de 02/04/2026.
 - [x] FabZap/Júnior: SQL ajustado aprovado; exceção de Issue/PR autorizada somente nesta tarefa.
 - [ ] Aplicar SQL aprovado, conferir dados/types e criar bucket privado fabzap-midia sem alterar objetos existentes.
 - [ ] Criar, testar e publicar contato-bot conforme o segundo arquivo, preservando correções da equipe e datas mais recentes.
