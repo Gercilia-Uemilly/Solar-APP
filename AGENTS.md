@@ -55,6 +55,8 @@ Conventional Commits: `fix: ...`, `feat: ...`, `chore: ...`, `docs: ...`,
 
 ## 5. Padrões técnicos do projeto
 
+- Keep document-generation provider calls in an isolated server-side adapter so switching its billing cannot affect other AI features or protected integrations.
+
 - File uploads use scoped `data-file-upload` containers and the shared transfer hook, routing paste/drop through existing input handlers to avoid duplicate uploads and preserve validation.
 
 - Stack: React 18 + Vite + TypeScript + Tailwind + shadcn/ui. Backend: Lovable Cloud (Supabase).

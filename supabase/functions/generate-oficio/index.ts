@@ -1,5 +1,5 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
-import { callGemini, toGeminiMessages } from "../_shared/gemini.ts";
+import { callOpenAIOficio, toGeminiMessages } from "../_shared/openaiOficio.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { resolverChaveSecretaria } from "../_shared/oficioUtils.ts";
 import { analisarDemandaLocal, criarPromptAnaliseSemantica, garantirAssuntoSugerido, removerRegistroTecnicoInterno, validarAnaliseSemantica, type AnaliseDemanda } from "../_shared/analisarDemanda.ts";
@@ -236,7 +236,7 @@ serve(async (req) => {
           "Você valida competência administrativa e dados mínimos. Seja conservador e retorne somente JSON.",
           criarPromptAnaliseSemantica(entradaAnalise, analise),
         );
-        const resultadoAnalise = await callGemini({ model: "gpt-5.5", systemInstruction: analiseMessages.systemInstruction, messages: analiseMessages.messages });
+        const resultadoAnalise = await callOpenAIOficio(analiseMessages, Deno.env.get("OPENAI_API_KEY"));
         const textoAnalise = (resultadoAnalise.text || "").replace(/```json/g, "").replace(/```/g, "").trim();
         analise = validarAnaliseSemantica(JSON.parse(textoAnalise), analise, entradaAnalise);
       } catch (e) {
@@ -343,8 +343,8 @@ ENCAMINHAMENTO FIXO (use LITERALMENTE como §5 e §6, em 2 tags <p> separadas): 
 Gere o ofício completo com EXATAMENTE 4 parágrafos institucionais + 2 parágrafos do encaminhamento fixo. NÃO identifique o demandante; identifique paciente somente quando necessário e informado. NÃO repita bairro/endereço fora do §1. NÃO invente dados não fornecidos. ${numeroLogradouro ? `O número "${numeroLogradouro}" DEVE aparecer no §1.` : ""} Retorne apenas JSON válido.`;
 
     const { systemInstruction, messages } = toGeminiMessages(SYSTEM_PROMPT, userPrompt);
-    // gpt-5.5: modelo mais atual, reduz alucinação e melhora fidelidade ao CONTEÚDO RECEBIDO.
-    let result = await callGemini({ model: "gpt-5.5", systemInstruction, messages });
+    // Use the owner's OpenAI account without changing document rules or prompts.
+    let result = await callOpenAIOficio({ systemInstruction, messages }, Deno.env.get("OPENAI_API_KEY"));
 
     if (!result.text || result.text.trim().length < 20) {
       console.error("IA retornou resposta vazia. Raw:", JSON.stringify(result.raw)?.slice(0, 500));
@@ -447,7 +447,7 @@ Regras:
 Regenere o ofício respeitando estas regras.`;
         const retry = toGeminiMessages(SYSTEM_PROMPT, reforcoPrompt);
         try {
-          const result2 = await callGemini({ model: "gpt-5.5", systemInstruction: retry.systemInstruction, messages: retry.messages });
+          const result2 = await callOpenAIOficio(retry, Deno.env.get("OPENAI_API_KEY"));
           const cleaned2 = (result2.text || "").replace(/```json/g, "").replace(/```/g, "").trim();
           let parsed2: any;
           try { parsed2 = JSON.parse(cleaned2); } catch { parsed2 = null; }
