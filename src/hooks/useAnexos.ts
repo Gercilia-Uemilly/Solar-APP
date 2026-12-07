@@ -25,6 +25,7 @@ export function useAnexos(oficioId: string | null) {
   const [anexos, setAnexos] = useState<AnexoFile[]>([]);
   const [loading, setLoading] = useState(false);
   const uploadsInProgressRef = useRef(new Set<string>());
+  const uploadedRef = useRef<Set<string>>(new Set());
 
   const fileFingerprint = (file: Pick<File, "name" | "size">) => `${file.name}|${file.size}`;
 
@@ -212,7 +213,8 @@ export function useAnexos(oficioId: string | null) {
     for (const anexo of localFiles) {
       if (!anexo.file) continue;
       const fingerprint = fileFingerprint(anexo.file);
-      if (uploadsInProgressRef.current.has(fingerprint)) continue;
+      const doneKey = `${targetOficioId}::${fingerprint}`;
+      if (uploadsInProgressRef.current.has(fingerprint) || uploadedRef.current.has(doneKey)) continue;
       uploadsInProgressRef.current.add(fingerprint);
       const ext = anexo.nome.split(".").pop() || "bin";
       const storagePath = `oficios/${targetOficioId}/${crypto.randomUUID()}.${ext}`;
@@ -231,6 +233,7 @@ export function useAnexos(oficioId: string | null) {
           mime_type: mimeType,
         }).select().single();
         if (dbErr) throw dbErr;
+        uploadedRef.current.add(doneKey);
 
         const { data: urlData } = supabase.storage.from("midias").getPublicUrl(storagePath);
         setAnexos((prev) => prev.map((item) => item.id === anexo.id ? {
