@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { todasAsLinhas } from "@/lib/todasAsLinhas";
 import { supabase } from "@/integrations/supabase/client";
 import { BarChart3, Download, Calendar, Users, Clock, ShieldAlert, Monitor, Smartphone, Globe } from "lucide-react";
@@ -169,20 +169,24 @@ export default function Relatorios() {
 
   // Period filter for oficios
   const now = new Date();
-  const filtered = oficios.filter(o => {
-    if (periodo === "todos") return true;
-    const d = new Date(o.created_at);
-    if (periodo === "hoje") return d.toDateString() === now.toDateString();
-    if (periodo === "semana") {
-      const weekAgo = new Date(now);
-      weekAgo.setDate(weekAgo.getDate() - 7);
-      return d >= weekAgo;
-    }
-    if (periodo === "mes") {
-      return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear();
-    }
-    return true;
-  });
+  // Memoizado: sem isso a lista (e tudo que depende dela) era refeita a cada renderização.
+  const filtered = useMemo(() => {
+    const agora = new Date();
+    return oficios.filter(o => {
+      if (periodo === "todos") return true;
+      const d = new Date(o.created_at);
+      if (periodo === "hoje") return d.toDateString() === agora.toDateString();
+      if (periodo === "semana") {
+        const weekAgo = new Date(agora);
+        weekAgo.setDate(weekAgo.getDate() - 7);
+        return d >= weekAgo;
+      }
+      if (periodo === "mes") {
+        return d.getMonth() === agora.getMonth() && d.getFullYear() === agora.getFullYear();
+      }
+      return true;
+    });
+  }, [oficios, periodo]);
 
   const total = filtered.length;
   const hojCount = filtered.filter(o => new Date(o.created_at).toDateString() === now.toDateString()).length;
@@ -226,31 +230,49 @@ export default function Relatorios() {
     .sort((a, b) => b.value - a.value);
 
   // ===== Inteligência de demandas (auditoria) =====
-  const contar = (fn: (o: OficioRow) => string | null | undefined) => {
-    const map = new Map<string, number>();
-    filtered.forEach((o) => {
-      const raw = (fn(o) || "").toString().trim();
-      if (!raw) return;
-      map.set(raw, (map.get(raw) || 0) + 1);
-    });
-    return Array.from(map.entries())
-      .map(([name, value]) => ({ name, value }))
-      .sort((a, b) => b.value - a.value);
-  };
+  // Estatísticas de inteligência: recalculadas só quando os ofícios filtrados mudam
+  // (antes rodavam a cada renderização, inclusive a classificação sobre o texto completo).
+  const {
+    bairrosData,
+    bairrosIdentificados,
+    naoIdentificados,
+    tiposData,
+    secretariasData,
+    solicitantesData,
+    telefonesData,
+    operadoresData,
+  } = useMemo(() => {
+    const contar = (fn: (o: OficioRow) => string | null | undefined) => {
+      const map = new Map<string, number>();
+      filtered.forEach((o) => {
+        const raw = (fn(o) || "").toString().trim();
+        if (!raw) return;
+        map.set(raw, (map.get(raw) || 0) + 1);
+      });
+      return Array.from(map.entries())
+        .map(([name, value]) => ({ name, value }))
+        .sort((a, b) => b.value - a.value);
+    };
 
-  const bairrosData = rankearBairros(filtered);
-  const bairrosIdentificados = bairrosData
-    .filter((b) => b.name !== BAIRRO_NAO_IDENTIFICADO);
-  const naoIdentificados =
-    bairrosData.find((b) => b.name === BAIRRO_NAO_IDENTIFICADO)?.value || 0;
+    const bairrosData = rankearBairros(filtered);
+    const bairrosIdentificados = bairrosData
+      .filter((b) => b.name !== BAIRRO_NAO_IDENTIFICADO);
+    const naoIdentificados =
+      bairrosData.find((b) => b.name === BAIRRO_NAO_IDENTIFICADO)?.value || 0;
+
+    // `tipo_demanda` no banco guarda a SECRETARIA; o tipo real é classificado pelo assunto.
+    return {
+      bairrosData,
+      bairrosIdentificados,
+      naoIdentificados,
+      tiposData: contar((o) => classificarTipoDemanda(o.assunto, o.local_demanda, (o as any).conteudo)),
+      secretariasData: contar((o) => o.secretaria_identificada || o.destinatario),
+      solicitantesData: contar((o) => o.solicitante),
+      telefonesData: contar((o) => o.contato_solicitante),
+      operadoresData: contar((o) => o.operador_nome),
+    };
+  }, [filtered]);
   const coberturaBairro = total > 0 ? Math.round(((total - naoIdentificados) / total) * 100) : 0;
-
-  // `tipo_demanda` no banco guarda a SECRETARIA; o tipo real é classificado pelo assunto.
-  const tiposData = contar((o) => classificarTipoDemanda(o.assunto, o.local_demanda, (o as any).conteudo));
-  const secretariasData = contar((o) => o.secretaria_identificada || o.destinatario);
-  const solicitantesData = contar((o) => o.solicitante);
-  const telefonesData = contar((o) => o.contato_solicitante);
-  const operadoresData = contar((o) => o.operador_nome);
 
   const montarCSV = (linhas: { name: string; value: number }[], coluna: string) =>
     [`${coluna};Quantidade`, ...linhas.map((l) => `"${l.name.replace(/"/g, "'")}";${l.value}`)].join("\n");

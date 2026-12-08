@@ -119,12 +119,22 @@ export function findDuplicates(
   return matches.sort((a, b) => b.score - a.score);
 }
 
-/** Mapa id -> duplicatas, para uso na lista. */
-export function buildDuplicateMap(
+/**
+ * Consulta de duplicatas sob demanda.
+ *
+ * Os índices são montados uma vez (custo linear), mas as duplicatas de cada
+ * ofício só são calculadas quando alguém pergunta (`get`) e ficam guardadas.
+ * A lista mostra poucas linhas por vez, então calcular para todos os ofícios a
+ * cada mudança da lista (custo que cresce de forma quadrática) é desperdício.
+ */
+export interface DuplicateLookup {
+  get(id: string): DuplicateMatch[] | undefined;
+}
+
+export function createDuplicateLookup(
   all: OficioRow[],
   opts?: { assuntoThreshold?: number }
-): Map<string, DuplicateMatch[]> {
-  const map = new Map<string, DuplicateMatch[]>();
+): DuplicateLookup {
   const threshold = opts?.assuntoThreshold ?? 0.55;
 
   // Precomputa tudo uma única vez por ofício (evita O(N²) de tokenização)
@@ -139,6 +149,7 @@ export function buildDuplicateMap(
   };
 
   const pre: Pre[] = [];
+  const indexById = new Map<string, number>();
   // Índices invertidos para reduzir o N² para apenas pares "candidatos"
   const byEnd = new Map<string, number[]>();
   const byFone = new Map<string, number[]>();
@@ -166,6 +177,7 @@ export function buildDuplicateMap(
     const fone = normPhone(o.contato_solicitante);
     const assTokens = tokens(o.assunto || "");
     pre.push({ o, end, bairro, sec, sol, fone, assTokens });
+    indexById.set(o.id, i);
 
     pushIdx(byEnd, end, i);
     if (fone.length >= 8) pushIdx(byFone, fone, i);
@@ -183,9 +195,9 @@ export function buildDuplicateMap(
     return union ? inter / union : 0;
   };
 
-  for (let i = 0; i < pre.length; i++) {
+  const compute = (i: number): DuplicateMatch[] | undefined => {
     const t = pre[i];
-    if (!t) continue;
+    if (!t) return undefined;
 
     // Coleta candidatos via índices invertidos (não compara contra todos)
     const candIdx = new Set<number>();
@@ -199,7 +211,7 @@ export function buildDuplicateMap(
     if (t.sec) addAll(bySec.get(t.sec));
     if (t.bairro) addAll(byBairro.get(t.bairro));
 
-    if (candIdx.size === 0) continue;
+    if (candIdx.size === 0) return undefined;
 
     const matches: DuplicateMatch[] = [];
     candIdx.forEach((j) => {
@@ -243,11 +255,34 @@ export function buildDuplicateMap(
       }
     });
 
-    if (matches.length > 0) {
-      matches.sort((a, b) => b.score - a.score);
-      map.set(t.o.id, matches);
-    }
-  }
+    if (matches.length === 0) return undefined;
+    matches.sort((a, b) => b.score - a.score);
+    return matches;
+  };
 
+  const cache = new Map<string, DuplicateMatch[] | undefined>();
+  return {
+    get(id: string) {
+      if (cache.has(id)) return cache.get(id);
+      const i = indexById.get(id);
+      const result = i === undefined ? undefined : compute(i);
+      cache.set(id, result);
+      return result;
+    },
+  };
+}
+
+/** Mapa id -> duplicatas de todos os ofícios (usa a mesma regra da consulta sob demanda). */
+export function buildDuplicateMap(
+  all: OficioRow[],
+  opts?: { assuntoThreshold?: number }
+): Map<string, DuplicateMatch[]> {
+  const lookup = createDuplicateLookup(all, opts);
+  const map = new Map<string, DuplicateMatch[]>();
+  for (const o of all) {
+    if (o.deleted_at) continue;
+    const matches = lookup.get(o.id);
+    if (matches) map.set(o.id, matches);
+  }
   return map;
 }

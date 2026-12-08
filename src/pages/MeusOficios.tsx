@@ -34,7 +34,7 @@ import RespostasOficioDialog from "@/components/RespostasOficioDialog";
 import { MessageSquareReply, Inbox } from "lucide-react";
 import RealPreviewDialog from "@/components/RealPreviewDialog";
 import DuplicateBadge from "@/components/DuplicateBadge";
-import { buildDuplicateMap } from "@/lib/duplicateDetection";
+import { createDuplicateLookup } from "@/lib/duplicateDetection";
 import { ensureDriveConnected, getDriveAuthDescription, getDriveErrorMessage, isDriveAuthRequired } from "@/lib/driveUploadStatus";
 import { sha256Blob, validarIntegridadeDrive } from "@/lib/exportIntegrity";
 import { canEditOficioContent } from "@/lib/oficioPermissions";
@@ -750,8 +750,9 @@ export default function MeusOficios() {
   }, [oficios, filtroStatus, filtroOperador, filtroAssunto, dateFrom, dateTo, search]);
 
   // Mapa de possíveis duplicatas em todos os ofícios (oficio.id -> matches)
+  // Calculado sob demanda: só as linhas visíveis pedem suas duplicatas.
   const duplicateMap = useMemo(
-    () => buildDuplicateMap(oficios as OficioRow[]),
+    () => createDuplicateLookup(oficios as OficioRow[]),
     [oficios]
   );
 
