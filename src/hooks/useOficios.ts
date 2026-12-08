@@ -2,19 +2,35 @@ import { useEffect, useState, useCallback, useRef } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import type { OficioRow } from "@/lib/oficioUtils";
 import { todasAsLinhas } from "@/lib/todasAsLinhas";
+import {
+  handleOficiosAuthEvent,
+  isOficiosCacheFresh,
+  readOficiosCache,
+  syncOficiosCacheRows,
+  writeOficiosCache,
+} from "@/lib/oficiosListCache";
+
+// Registrado uma vez: descarta o cache ao sair da conta ou trocar de usuário.
+supabase.auth.onAuthStateChange((event, session) => {
+  handleOficiosAuthEvent(event, session?.user?.id ?? null);
+});
 
 /**
  * Shared hook for fetching oficios with Supabase Realtime sync.
  * All pages using oficios get automatic live updates across devices/users.
  */
 export function useOficios() {
-  const [oficios, setOficios] = useState<OficioRow[]>([]);
-  const [loading, setLoading] = useState(true);
+  // Se outra tela já baixou a lista há pouco, começa com ela (sem skeleton).
+  const [oficios, setOficios] = useState<OficioRow[]>(() => readOficiosCache()?.rows ?? []);
+  const [loading, setLoading] = useState(() => readOficiosCache() === null);
   const isMounted = useRef(true);
-  const lastFetchRef = useRef<number>(0);
+  const lastFetchRef = useRef<number>(readOficiosCache()?.fetchedAt ?? 0);
+  // Só espelha no cache depois que a lista é real (não o [] inicial).
+  const hydratedRef = useRef(readOficiosCache() !== null);
 
   const fetchOficios = useCallback(async () => {
-    setLoading(true);
+    // Com lista já na tela, atualiza em segundo plano, sem trocar por skeleton.
+    if (!hydratedRef.current) setLoading(true);
     lastFetchRef.current = Date.now();
     try {
       const data = await todasAsLinhas<OficioRow>((de, ate) =>
@@ -26,6 +42,8 @@ export function useOficios() {
           .order("id", { ascending: true })
           .range(de, ate),
       );
+      writeOficiosCache(data);
+      hydratedRef.current = true;
       if (isMounted.current) setOficios(data);
     } catch (e) {
       console.error("Erro ao carregar ofícios", e);
@@ -35,7 +53,8 @@ export function useOficios() {
 
   useEffect(() => {
     isMounted.current = true;
-    fetchOficios();
+    // Cache fresco: não baixa tudo de novo ao trocar de tela.
+    if (!isOficiosCacheFresh()) fetchOficios();
 
     // Realtime subscription
     const channel = supabase
@@ -106,6 +125,11 @@ export function useOficios() {
       document.removeEventListener("visibilitychange", handleVisibility);
     };
   }, [fetchOficios]);
+
+  // Mantém o cache igual à lista da tela (realtime e edições otimistas).
+  useEffect(() => {
+    if (hydratedRef.current) syncOficiosCacheRows(oficios);
+  }, [oficios]);
 
   /** Optimistic update: immediately apply a change locally */
   const optimisticUpdate = useCallback(
