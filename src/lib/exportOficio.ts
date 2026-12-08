@@ -4,6 +4,7 @@ import { supabase } from "@/integrations/supabase/client";
 import JSZip from "jszip";
 import { pdfToImageFiles } from "@/lib/pdfToImages";
 import { mergePdfWithAnexos } from "@/lib/mergePdfAnexos";
+import { composeOficioPdf } from "@/lib/oficioPdfPipeline";
 
 
 // ── Assets ──────────────────────────────────────────────────────────────────
@@ -914,7 +915,7 @@ async function buildWordBlob(data: OficioData): Promise<Blob> {
 const PDF_EXTENSIONS = new Set(["pdf"]);
 const IMAGE_EXTENSIONS = new Set(["png", "jpg", "jpeg", "webp", "gif", "bmp"]);
 
-type ExportAttachmentMode = "all" | "images-only";
+type ExportAttachmentMode = "all" | "images-only" | "none";
 
 function getFileExtension(fileName: string): string {
   const parts = fileName.toLowerCase().split(".");
@@ -944,7 +945,7 @@ function normalizeAttachmentMime(fileName: string, ...candidates: Array<string |
 }
 
 function filterAttachmentsForMode(files: File[] | undefined, mode: ExportAttachmentMode): File[] {
-  if (!files?.length) return [];
+  if (!files?.length || mode === "none") return [];
 
   return files.filter((file) => {
     const mimeType = normalizeAttachmentMime(file.name, file.type);
@@ -956,10 +957,40 @@ function filterAttachmentsForMode(files: File[] | undefined, mode: ExportAttachm
   });
 }
 
-function getPdfAttachments(files: File[] | undefined): File[] {
-  if (!files?.length) return [];
+// Fotos e PDFs que entram no PDF final do ofício (fotos primeiro, em página própria).
+function getPdfMergeableAttachments(files: File[] | undefined): File[] {
+  return filterAttachmentsForMode(files, "all");
+}
 
-  return files.filter((file) => normalizeAttachmentMime(file.name, file.type) === "application/pdf");
+// pdf-lib só incorpora JPEG e PNG; os demais formatos de imagem viram PNG antes.
+async function toPdfEmbeddableImage(file: File): Promise<File> {
+  const mime = normalizeAttachmentMime(file.name, file.type);
+  if (!mime.startsWith("image/") || mime === "image/jpeg" || mime === "image/jpg" || mime === "image/png") {
+    return file;
+  }
+  const bitmap = await createImageBitmap(file);
+  const canvas = document.createElement("canvas");
+  canvas.width = bitmap.width;
+  canvas.height = bitmap.height;
+  canvas.getContext("2d")?.drawImage(bitmap, 0, 0);
+  bitmap.close?.();
+  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
+  if (!blob) throw new Error(`Não foi possível preparar a imagem "${file.name}" para o PDF.`);
+  return new File([blob], `${file.name.replace(/\.[^.]+$/, "")}.png`, { type: "image/png" });
+}
+
+// ── PDF do ofício: texto convertido + fotos/anexos em página própria ────────
+// Usado por download, impressão e envio ao Drive, para que os três saiam iguais.
+async function buildOficioPdfBlob(data: OficioData, wordFileName: string): Promise<Blob> {
+  const anexos = await Promise.all(getPdfMergeableAttachments(data.imagens).map(toPdfEmbeddableImage));
+  return composeOficioPdf(
+    {
+      buildWordWithoutAnexos: () => buildWordBlobForExport(data, "none"),
+      convertWordToPdf: (word) => convertWordToPdf(word, wordFileName),
+      mergeAnexos: mergePdfWithAnexos,
+    },
+    anexos,
+  );
 }
 
 // ── Enviar docx + anexos para edge function add-anexo-images ───────────────
@@ -1124,23 +1155,10 @@ export async function exportToPDF(data: OficioData): Promise<void> {
   notifyDuplicatas(data);
   const fileName = buildFileName(data.numero, data.solicitante, data.codigoZ, data.contatoSolicitante, (data as any).origem);
 
-  // Build Word WITH images embedded via edge function
-  const wordBlob = await buildWordBlobForExport(data, "images-only");
-
   try {
-    const pdfBlob = await convertWordToPdf(wordBlob, `${fileName}.docx`);
-
-    // Only merge PDF attachments (images are already embedded in the Word)
-    const pdfAnexos = getPdfAttachments(data.imagens);
-
-    if (pdfAnexos.length > 0) {
-      const pdfBytes = new Uint8Array(await pdfBlob.arrayBuffer());
-      const mergedBytes = await mergePdfWithAnexos(pdfBytes, pdfAnexos);
-      const mergedBlob = new Blob([mergedBytes.buffer as ArrayBuffer], { type: "application/pdf" });
-      saveAs(mergedBlob, `${fileName}.pdf`);
-    } else {
-      saveAs(pdfBlob, `${fileName}.pdf`);
-    }
+    // Word só com o texto; fotos e PDFs anexos entram depois, em página própria.
+    const pdfBlob = await buildOficioPdfBlob(data, `${fileName}.docx`);
+    saveAs(pdfBlob, `${fileName}.pdf`);
 
     // Auto-update status
     await autoUpdateStatus((data as any).oficioId, "Exportado");
@@ -1193,35 +1211,12 @@ async function convertWordToPdf(docxBlob: Blob, filename: string): Promise<Blob>
 
 // ── Build merged PDF blob (for Drive upload) ───────────────────────────────
 export async function buildMergedPdfBlob(data: OficioData): Promise<Blob> {
-  const wordBlob = await buildWordBlobForExport(data, "images-only");
-  const pdfBlob = await convertWordToPdf(wordBlob, "oficio.docx");
-
-  // Only merge PDF attachments (images already embedded in Word)
-  const pdfAnexos = getPdfAttachments(data.imagens);
-
-  if (pdfAnexos.length > 0) {
-    const pdfBytes = new Uint8Array(await pdfBlob.arrayBuffer());
-    const mergedBytes = await mergePdfWithAnexos(pdfBytes, pdfAnexos);
-    return new Blob([mergedBytes.buffer as ArrayBuffer], { type: "application/pdf" });
-  }
-
-  return pdfBlob;
+  return buildOficioPdfBlob(data, "oficio.docx");
 }
 
 // ── Print via Word→PDF conversion ───────────────────────────────────────────
 export async function printOficioViaPdf(data: OficioData): Promise<void> {
-  const wordBlob = await buildWordBlobForExport(data, "images-only");
-  const pdfBlob = await convertWordToPdf(wordBlob, "oficio.docx");
-
-  // Only merge PDF attachments (images already embedded in Word)
-  const pdfAnexos = getPdfAttachments(data.imagens);
-
-  let finalBlob = pdfBlob;
-  if (pdfAnexos.length > 0) {
-    const pdfBytes = new Uint8Array(await pdfBlob.arrayBuffer());
-    const mergedBytes = await mergePdfWithAnexos(pdfBytes, pdfAnexos);
-    finalBlob = new Blob([mergedBytes.buffer as ArrayBuffer], { type: "application/pdf" });
-  }
+  const finalBlob = await buildOficioPdfBlob(data, "oficio.docx");
 
   const pdfUrl = URL.createObjectURL(finalBlob);
   const printWindow = window.open(pdfUrl, "_blank");
