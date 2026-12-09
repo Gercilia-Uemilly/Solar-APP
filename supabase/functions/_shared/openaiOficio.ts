@@ -2,6 +2,7 @@
 interface Request {
   systemInstruction?: string;
   messages: { role: "user" | "model"; parts: { text?: string }[] }[];
+  json?: boolean;
 }
 
 export function toGeminiMessages(systemPrompt: string | null, userPrompt: string): Request {
@@ -29,7 +30,7 @@ export async function callOpenAIOficio(
   const response = await request("https://api.openai.com/v1/chat/completions", {
     method: "POST",
     headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ model: "gpt-4o", messages, max_completion_tokens: 8192, response_format: { type: "json_object" } }),
+    body: JSON.stringify({ model: "gpt-4o", messages, max_completion_tokens: 8192, ...(opts.json === false ? {} : { response_format: { type: "json_object" } }) }),
     signal: AbortSignal.timeout(120_000),
   });
   if (!response.ok) {

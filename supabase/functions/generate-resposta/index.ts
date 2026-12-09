@@ -1,6 +1,7 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { callGemini, toGeminiMessages } from "../_shared/gemini.ts";
+import { toGeminiMessages } from "../_shared/gemini.ts";
+import { callOpenAIOficio } from "../_shared/openaiOficio.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -393,7 +394,7 @@ Gere a resposta como o Fabão responderia no WhatsApp. Use os scripts e resposta
 
     // ═══ Chamar IA ═══
     const { systemInstruction, messages } = toGeminiMessages(systemPrompt, userPrompt);
-    const aiData = await callGemini({ model: "openai/gpt-5.4-mini", systemInstruction, messages });
+    const aiData = await callOpenAIOficio({ systemInstruction, messages, json: false }, Deno.env.get("OPENAI_API_KEY"));
     const aiTexto = (aiData.text || "").trim();
     const resposta = aiTexto ? cleanQuotedResponse(aiTexto) : buildFallback(solicitante, local, bairro);
 
