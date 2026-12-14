@@ -88,4 +88,15 @@ describe("todasAsLinhas", () => {
     expect(linhas.every((l, i) => l.n === i)).toBe(true);
     expect(chamadas[0]).toEqual([0, 249]);
   });
+
+  it("divide ao meio um trecho que sempre falha e recupera o resto", async () => {
+    const banco = bancoDe(600);
+    const linhas = await todasAsLinhas<{ n: number }>(async (de, ate) => {
+      // falha enquanto o pedido incluir a linha 300 e tiver mais de 25 linhas
+      if (de <= 300 && ate >= 300 && ate - de + 1 > 25) return { data: null, error: new Error("timeout") };
+      return { data: banco.slice(de, ate + 1), error: null };
+    }, 250);
+    expect(linhas).toHaveLength(600);
+    expect(linhas.every((l, i) => l.n === i)).toBe(true);
+  });
 });
