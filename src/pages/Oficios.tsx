@@ -1039,6 +1039,11 @@ export default function Oficios() {
     }
 
     if (error) {
+      if ((error as { code?: string }).code === "23505") {
+        toast({ title: "Número já usado por outro ofício", description: "Outro ofício acabou de ficar com este número. Reservando um novo; confira e salve de novo.", variant: "destructive" });
+        if (!editingOficioId) await handleNovoNumeroAposConflito();
+        return null;
+      }
       toast({ title: "Erro ao salvar", description: error.message, variant: "destructive" });
       return null;
     }
