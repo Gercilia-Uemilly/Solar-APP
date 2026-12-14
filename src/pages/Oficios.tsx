@@ -1,3 +1,4 @@
+import { TERMO_AUTORIZACAO_URL, MENSAGEM_TERMO_SOLICITANTE, ehOficioDeSaude, temTermoAnexado } from "@/lib/termoAutorizacao";
 import { acharOficioComNumero } from "@/lib/oficioNumeroDuplicado";
 import { useRef, useState, useEffect, useCallback, useMemo, ChangeEvent } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
@@ -1002,6 +1003,14 @@ export default function Oficios() {
       last_edited_by_name: profileName || user.user_metadata?.full_name || user.email || null,
       last_edited_at: new Date().toISOString(),
     };
+
+    // Lembrete (não bloqueia): ofício de Saúde/HC sem termo de autorização anexado
+    if (ehOficioDeSaude(secretaria, payload.destinatario, payload.assunto) && !temTermoAnexado(anexos)) {
+      toast({
+        title: "Lembrete: termo de autorização",
+        description: "Ofício de Saúde/HC sem termo anexado. Se pede dados pessoais, envie o termo ao solicitante e anexe depois de assinado.",
+      });
+    }
 
     // Trava contra número repetido: outro ofício ativo já usa este número?
     if (fullNumero) {
@@ -2047,6 +2056,34 @@ export default function Oficios() {
                   </SelectContent>
                 </Select>
               </div>
+
+              {ehOficioDeSaude(secretaria, destinatario, assunto) && (
+                <div className="rounded-md border border-amber-400 bg-amber-50 dark:bg-amber-950/30 p-3 text-xs space-y-2">
+                  <p className="font-semibold text-amber-900 dark:text-amber-200">
+                    Ofício de Saúde/HC: se pede dados pessoais, precisa do Termo de Autorização assinado.
+                  </p>
+                  <p className="text-amber-900/90 dark:text-amber-200/90">
+                    1) Baixe o termo e envie ao solicitante com a mensagem abaixo (e o áudio explicativo). 2) Quando voltar assinado, anexe aqui em "Anexos do documento".
+                    {temTermoAnexado(anexos) ? " ✅ Termo anexado." : " ⚠️ Nenhum termo anexado ainda."}
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    <Button type="button" size="sm" variant="outline" asChild>
+                      <a href={TERMO_AUTORIZACAO_URL} download="Termo_de_Autorizacao_Fabao.docx">Baixar termo (Word)</a>
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => {
+                        void navigator.clipboard?.writeText(MENSAGEM_TERMO_SOLICITANTE);
+                        toast({ title: "Mensagem copiada", description: "Cole no WhatsApp do solicitante." });
+                      }}
+                    >
+                      Copiar mensagem para o solicitante
+                    </Button>
+                  </div>
+                </div>
+              )}
 
               <div>
                 <label className="text-xs font-medium text-muted-foreground mb-1 block flex items-center gap-1">
