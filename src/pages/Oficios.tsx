@@ -1,3 +1,4 @@
+import { acharOficioComNumero } from "@/lib/oficioNumeroDuplicado";
 import { useRef, useState, useEffect, useCallback, useMemo, ChangeEvent } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { Plus, Search, Sparkles, Loader2, Copy, MessageSquare, AlertTriangle, CheckCircle2, Landmark, FileText, Download, Trash2, Calendar, User, MapPin, Phone, X, Pencil, Upload, CloudUpload, Paperclip, Lightbulb, ArrowRight, Undo2, Redo2, Save, BookOpen, SearchCheck, Eye } from "lucide-react";
@@ -934,6 +935,21 @@ export default function Oficios() {
     return errors;
   };
 
+  const handleNovoNumeroAposConflito = async () => {
+    try {
+      const ano = new Date().getFullYear();
+      const userName = profileName || user?.user_metadata?.full_name || user?.email || "";
+      const { data, error } = await supabase.functions.invoke("reservar-numero-hibrido", {
+        body: { ano, user_nome: userName },
+      });
+      if (error || !data?.numero) return;
+      setNumero(data.numero_completo || `${data.numero}/${ano}`);
+      setReservedAt(Date.now());
+    } catch {
+      /* mantém o aviso; operador tenta de novo */
+    }
+  };
+
   const handleCreate = async (closeAfterSave = true): Promise<string | null> => {
     if (!user || !numero) {
       toast({ title: "Aguarde", description: "Número ainda não reservado.", variant: "destructive" });
@@ -986,6 +1002,31 @@ export default function Oficios() {
       last_edited_by_name: profileName || user.user_metadata?.full_name || user.email || null,
       last_edited_at: new Date().toISOString(),
     };
+
+    // Trava contra número repetido: outro ofício ativo já usa este número?
+    if (fullNumero) {
+      const conflito = await acharOficioComNumero(fullNumero, editingOficioId, async (n) => {
+        const { data } = await supabase
+          .from("oficios")
+          .select("id")
+          .eq("numero", n)
+          .is("deleted_at", null)
+          .neq("status", "Cancelado")
+          .limit(5);
+        return (data as { id: string }[] | null) ?? [];
+      });
+      if (conflito) {
+        toast({
+          title: "Número já usado por outro ofício",
+          description: `${fullNumero} já existe. Reservando um número novo; confira e salve de novo.`,
+          variant: "destructive",
+        });
+        if (!editingOficioId) {
+          await handleNovoNumeroAposConflito();
+        }
+        return null;
+      }
+    }
 
     let error;
     let oficioId = editingOficioId;
