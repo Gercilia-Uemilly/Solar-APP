@@ -121,6 +121,7 @@ function TwoFactorSection() {
 import ThemeToggle from "@/components/ThemeToggle";
 import UserAvatar from "@/components/UserAvatar";
 import PreferenciasPanel from "@/components/PreferenciasPanel";
+import ImportarOficiosDrive from "@/components/ImportarOficiosDrive";
 
 export default function Configuracoes() {
   const { user, isAdmin } = useAuth();
@@ -385,6 +386,7 @@ export default function Configuracoes() {
       </div>
 
       {/* Audit Log (Admin only) */}
+      {isAdmin && <ImportarOficiosDrive />}
       {isAdmin && <AuditLogSection />}
 
       {/* Respostas — atalhos */}
