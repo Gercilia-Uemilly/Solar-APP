@@ -18,3 +18,6 @@ export function ehOficioDeSaude(...campos: Array<string | null | undefined>): bo
 export function temTermoAnexado(anexos: Array<{ nome?: string | null }>): boolean {
   return anexos.some((a) => /termo|autoriza/.test(normaliza(a.nome ?? "")));
 }
+
+export const AUDIO_TERMO_BUCKET = "modelos-privados";
+export const AUDIO_TERMO_PATH = "termo/explicacao-termo.ogg";
