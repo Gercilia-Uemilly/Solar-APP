@@ -27,6 +27,7 @@ export function useOficios() {
   const lastFetchRef = useRef<number>(readOficiosCache()?.fetchedAt ?? 0);
   // Só espelha no cache depois que a lista é real (não o [] inicial).
   const hydratedRef = useRef(readOficiosCache() !== null);
+  const falhasRef = useRef(0);
 
   const fetchOficios = useCallback(async () => {
     // Com lista já na tela, atualiza em segundo plano, sem trocar por skeleton.
@@ -47,8 +48,14 @@ export function useOficios() {
       if (isMounted.current) setOficios(data);
     } catch (e) {
       console.error("Erro ao carregar ofícios", e);
+      // Falhou e a tela está sem lista: tenta de novo sozinho em alguns segundos.
+      if (!hydratedRef.current && isMounted.current && falhasRef.current < 3) {
+        falhasRef.current += 1;
+        lastFetchRef.current = 0;
+        setTimeout(() => { if (isMounted.current && !hydratedRef.current) fetchOficios(); }, 4000);
+      }
     }
-    if (isMounted.current) setLoading(false);
+    if (isMounted.current && (hydratedRef.current || falhasRef.current >= 3)) setLoading(false);
   }, []);
 
   useEffect(() => {

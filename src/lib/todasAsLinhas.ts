@@ -8,14 +8,29 @@
  * A ordem do resultado é sempre a ordem dos lotes.
  */
 export const TAMANHO_LOTE = 1000;
-export const LOTES_EM_PARALELO = 4;
+export const LOTES_EM_PARALELO = 2;
+export const TENTATIVAS_EXTRAS = 2;
+export const ESPERA_ENTRE_TENTATIVAS_MS = 300;
 
 type Consulta = (de: number, ate: number) => PromiseLike<{ data: unknown; error: unknown }>;
+
+const espera = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+// Um lote que falha (ex.: tempo esgotado no banco com várias consultas juntas)
+// é refeito sozinho, um de cada vez, antes de desistir da lista inteira.
+async function comNovasTentativas(consulta: Consulta, de: number, ate: number, primeira: { data: unknown; error: unknown }) {
+  let r = primeira;
+  for (let t = 0; r.error && t < TENTATIVAS_EXTRAS; t++) {
+    await espera(ESPERA_ENTRE_TENTATIVAS_MS * (t + 1));
+    r = await consulta(de, ate);
+  }
+  return r;
+}
 
 export async function todasAsLinhas<T>(consulta: Consulta): Promise<T[]> {
   const out: T[] = [];
 
-  const primeiro = await consulta(0, TAMANHO_LOTE - 1);
+  const primeiro = await comNovasTentativas(consulta, 0, TAMANHO_LOTE - 1, await consulta(0, TAMANHO_LOTE - 1));
   if (primeiro.error) throw primeiro.error;
   const lotePrimeiro = (primeiro.data || []) as T[];
   out.push(...lotePrimeiro);
@@ -23,9 +38,10 @@ export async function todasAsLinhas<T>(consulta: Consulta): Promise<T[]> {
 
   for (let inicio = 1; ; inicio += LOTES_EM_PARALELO) {
     const onda = await Promise.all(
-      Array.from({ length: LOTES_EM_PARALELO }, (_, k) => {
+      Array.from({ length: LOTES_EM_PARALELO }, async (_, k) => {
         const de = (inicio + k) * TAMANHO_LOTE;
-        return consulta(de, de + TAMANHO_LOTE - 1);
+        const ate = de + TAMANHO_LOTE - 1;
+        return comNovasTentativas(consulta, de, ate, await consulta(de, ate));
       }),
     );
     for (const { error } of onda) {
