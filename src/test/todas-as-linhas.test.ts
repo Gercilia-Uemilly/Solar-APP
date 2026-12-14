@@ -38,7 +38,7 @@ describe("todasAsLinhas", () => {
     expect(await todasAsLinhas(consultaSobre([]))).toEqual([]);
   });
 
-  it("pede os lotes seguintes ao primeiro em paralelo (ondas de 4)", async () => {
+  it("pede os lotes seguintes ao primeiro em paralelo (ondas de 2)", async () => {
     let emAndamento = 0;
     let picoSimultaneo = 0;
     const banco = bancoDe(7200);
@@ -50,7 +50,7 @@ describe("todasAsLinhas", () => {
       return { data: banco.slice(de, Math.min(ate + 1, de + 1000)), error: null };
     });
     expect(linhas).toHaveLength(7200);
-    expect(picoSimultaneo).toBe(4);
+    expect(picoSimultaneo).toBe(2);
   });
 
   it("propaga o erro de qualquer lote", async () => {
@@ -61,5 +61,19 @@ describe("todasAsLinhas", () => {
         error: de === 2000 ? erro : null,
       })),
     ).rejects.toBe(erro);
+  });
+
+  it("refaz um lote que falhou uma vez e segue", async () => {
+    const banco = bancoDe(2500);
+    let falhou = false;
+    const linhas = await todasAsLinhas<{ n: number }>(async (de, ate) => {
+      if (de === 1000 && !falhou) {
+        falhou = true;
+        return { data: null, error: new Error("timeout") };
+      }
+      return { data: banco.slice(de, Math.min(ate + 1, de + 1000)), error: null };
+    });
+    expect(linhas).toHaveLength(2500);
+    expect(falhou).toBe(true);
   });
 });
