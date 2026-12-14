@@ -27,20 +27,20 @@ async function comNovasTentativas(consulta: Consulta, de: number, ate: number, p
   return r;
 }
 
-export async function todasAsLinhas<T>(consulta: Consulta): Promise<T[]> {
+export async function todasAsLinhas<T>(consulta: Consulta, tamanho: number = TAMANHO_LOTE): Promise<T[]> {
   const out: T[] = [];
 
-  const primeiro = await comNovasTentativas(consulta, 0, TAMANHO_LOTE - 1, await consulta(0, TAMANHO_LOTE - 1));
+  const primeiro = await comNovasTentativas(consulta, 0, tamanho - 1, await consulta(0, tamanho - 1));
   if (primeiro.error) throw primeiro.error;
   const lotePrimeiro = (primeiro.data || []) as T[];
   out.push(...lotePrimeiro);
-  if (lotePrimeiro.length < TAMANHO_LOTE) return out;
+  if (lotePrimeiro.length < tamanho) return out;
 
   for (let inicio = 1; ; inicio += LOTES_EM_PARALELO) {
     const onda = await Promise.all(
       Array.from({ length: LOTES_EM_PARALELO }, async (_, k) => {
-        const de = (inicio + k) * TAMANHO_LOTE;
-        const ate = de + TAMANHO_LOTE - 1;
+        const de = (inicio + k) * tamanho;
+        const ate = de + tamanho - 1;
         return comNovasTentativas(consulta, de, ate, await consulta(de, ate));
       }),
     );
@@ -50,7 +50,7 @@ export async function todasAsLinhas<T>(consulta: Consulta): Promise<T[]> {
     for (const { data } of onda) {
       const lote = (data || []) as T[];
       out.push(...lote);
-      if (lote.length < TAMANHO_LOTE) return out;
+      if (lote.length < tamanho) return out;
     }
   }
 }

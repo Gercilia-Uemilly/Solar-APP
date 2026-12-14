@@ -10,6 +10,8 @@ import {
   writeOficiosCache,
 } from "@/lib/oficiosListCache";
 
+const LOTE_LISTA_OFICIOS = 250;
+
 // Registrado uma vez: descarta o cache ao sair da conta ou trocar de usuário.
 supabase.auth.onAuthStateChange((event, session) => {
   handleOficiosAuthEvent(event, session?.user?.id ?? null);
@@ -42,6 +44,8 @@ export function useOficios() {
           .order("created_at", { ascending: false })
           .order("id", { ascending: true })
           .range(de, ate),
+        // Lotes menores: cada consulta é mais leve e não estoura o tempo do banco.
+        LOTE_LISTA_OFICIOS,
       );
       writeOficiosCache(data);
       hydratedRef.current = true;

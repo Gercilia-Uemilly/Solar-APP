@@ -76,4 +76,16 @@ describe("todasAsLinhas", () => {
     expect(linhas).toHaveLength(2500);
     expect(falhou).toBe(true);
   });
+
+  it("aceita lotes menores e mantém ordem e total", async () => {
+    const banco = bancoDe(1030);
+    const chamadas: Array<[number, number]> = [];
+    const linhas = await todasAsLinhas<{ n: number }>(async (de, ate) => {
+      chamadas.push([de, ate]);
+      return { data: banco.slice(de, ate + 1), error: null };
+    }, 250);
+    expect(linhas).toHaveLength(1030);
+    expect(linhas.every((l, i) => l.n === i)).toBe(true);
+    expect(chamadas[0]).toEqual([0, 249]);
+  });
 });
