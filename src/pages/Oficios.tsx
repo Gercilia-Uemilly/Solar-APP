@@ -1,4 +1,4 @@
-import { TERMO_AUTORIZACAO_URL, MENSAGEM_TERMO_SOLICITANTE, ehOficioDeSaude, temTermoAnexado } from "@/lib/termoAutorizacao";
+import { AUDIO_TERMO_BUCKET, AUDIO_TERMO_PATH, TERMO_AUTORIZACAO_URL, MENSAGEM_TERMO_SOLICITANTE, ehOficioDeSaude, temTermoAnexado } from "@/lib/termoAutorizacao";
 import { acharOficioComNumero } from "@/lib/oficioNumeroDuplicado";
 import { useRef, useState, useEffect, useCallback, useMemo, ChangeEvent } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
@@ -77,7 +77,7 @@ interface AIResult {
 // OficioRow imported from oficioUtils
 
 export default function Oficios() {
-  const { user } = useAuth();
+  const { user, isAdmin } = useAuth();
   const { toast } = useToast();
   const location = useLocation();
   const navigate = useNavigate();
@@ -2081,6 +2081,38 @@ export default function Oficios() {
                     >
                       Copiar mensagem para o solicitante
                     </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={async () => {
+                        const { data, error } = await supabase.storage.from(AUDIO_TERMO_BUCKET).createSignedUrl(AUDIO_TERMO_PATH, 300, { download: "explicacao-termo.ogg" });
+                        if (error || !data?.signedUrl) {
+                          toast({ title: "Áudio ainda não disponível", description: "Peça a um administrador para enviar o áudio do termo.", variant: "destructive" });
+                          return;
+                        }
+                        window.location.href = data.signedUrl;
+                      }}
+                    >
+                      Baixar áudio
+                    </Button>
+                    {isAdmin && (
+                      <label className="inline-flex items-center gap-1 text-[11px] cursor-pointer underline">
+                        Enviar/trocar áudio (admin)
+                        <input
+                          type="file"
+                          accept="audio/*"
+                          className="hidden"
+                          onChange={async (e) => {
+                            const f = e.target.files?.[0];
+                            e.target.value = "";
+                            if (!f) return;
+                            const { error } = await supabase.storage.from(AUDIO_TERMO_BUCKET).upload(AUDIO_TERMO_PATH, f, { upsert: true, contentType: f.type || "audio/ogg" });
+                            toast(error ? { title: "Erro ao enviar áudio", description: error.message, variant: "destructive" } : { title: "Áudio salvo" });
+                          }}
+                        />
+                      </label>
+                    )}
                   </div>
                 </div>
               )}
