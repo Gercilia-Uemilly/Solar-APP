@@ -57,6 +57,13 @@
       "when": 1797262167676,
       "tag": "0007_bucket_modelos_privados_policies",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797536493945,
+      "tag": "0008_restrict_private_models_read_to_approved_users",
+      "breakpoints": true
     }
   ]
 }
