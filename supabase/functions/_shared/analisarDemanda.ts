@@ -214,7 +214,18 @@ export function removerRegistroTecnicoInterno(html: string): string {
     "gi",
   );
 
+  // "..., conforme registro realizado em 11/11/2026, às 16:41." — remove a frase inteira, sem deixar "conforme" sobrando.
+  const reConforme = new RegExp(
+    `,?\\s*(?:conforme|segundo|de\\s+acordo\\s+com)\\s+(?:o\\s+)?(?:registro|atendimento|protocolo)\\s+(?:realizado|datado|formalizado|efetuado|aberto|recebido)(?:\\s+(?:em|de|no\\s+dia))?\\s+${dataHora}\\s*`,
+    "gi",
+  );
+  // Referência genérica à casa do solicitante no lugar do endereço.
+  const reCasaDaPessoa =
+    /(?:em\s+frente\s+(?:à|a|d[aeo])|na\s+frente\s+d[aeo])\s+(?:minha\s+|sua\s+)?(?:casa|resid[eê]ncia)\s+d[aeo]s?\s+(?:pessoa|solicitante|munícipe|municipe|cidadã?o|moradora?|requerente)/gi;
+
   return (html || "")
+    .replace(reConforme, "")
+    .replace(reCasaDaPessoa, "no local indicado")
     .replace(reFraseComEnvio, "Foram enviados registros com ")
     .replace(reFraseIsolada, "")
     .replace(reInline, " ")

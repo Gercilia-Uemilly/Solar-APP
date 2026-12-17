@@ -300,6 +300,7 @@ ${ehMudancaDirecao ? `\n${TEMPLATE_MUDANCA_DIRECAO}\n` : ''}
 12. NUNCA acrescente causas, agravantes, estatísticas ("fluxo alto", "horário de pico", "grande número de pedestres", "escolas próximas", "idosos", "crianças") que NÃO estejam explicitamente no CONTEÚDO RECEBIDO.
 13. Se o CONTEÚDO RECEBIDO for curto ou pouco detalhado, escreva um ofício também curto e fiel — NUNCA preencha espaço com fatos inventados.
 14. NUNCA inclua data ou hora de registro técnico, horário de atendimento, protocolo interno, logs ou metadados de processamento (ex.: "em registro datado de..., às...", "O registro foi formalizado em..., às...", "registrado em... às..."). Preserve datas/horários APENAS quando forem fatos essenciais do problema relatado pelo cidadão (ex.: horário em que um ônibus atrasou).
+15. NUNCA escreva "casa da pessoa", "casa do solicitante", "residência do munícipe" nem expressão equivalente no lugar do endereço. Use o logradouro/ponto informado; se não houver endereço, escreva "no local indicado" (sem inventar).
 
 ═══ ESTRUTURA OBRIGATÓRIA — EXATAMENTE 4 PARÁGRAFOS + CONCLUSÃO FIXA ═══
 §1 (INTRODUÇÃO COM SOLICITAÇÃO): Iniciar com "Este parlamentar, no uso de suas prerrogativas legais e regimentais, vem respeitosamente solicitar...". Citar a ação, o local (rua + número quando informado) e o bairro UMA ÚNICA VEZ. Quando houver número de logradouro, escreva no formato "Rua XXX, nº NNNN". Destacar com <strong> o tipo de serviço, a rua (com número) e o bairro.
