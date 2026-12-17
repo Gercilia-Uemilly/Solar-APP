@@ -34,6 +34,7 @@ import logoFabao from "@/assets/logo-fabao.png";
 import assinaturaFabao from "@/assets/assinatura-fabao-clean.png";
 import RevisaoOficioModal from "@/components/RevisaoOficioModal";
 import { faltaSecretaria, AVISO_SECRETARIA } from "@/lib/secretariaObrigatoria";
+import { faltaEndereco, AVISO_ENDERECO } from "@/lib/enderecoObrigatorio";
 import { useOrgaosCidade, CIDADE_PADRAO, avisosOrgao, destinatarioOrgao, vocativoOrgao, encerramentoOrgao, trocarEncerramento, categoriaDaSecretaria, type OrgaoCidade } from "@/hooks/useOrgaosCidade";
 import { useRevisaoOficio } from "@/hooks/useRevisaoOficio";
 import { extractExternalOficioUrlData, extractExternalOficioFileData } from "@/lib/externalOficioText";
@@ -686,6 +687,12 @@ export default function Oficios() {
       toast({ ...AVISO_SECRETARIA, variant: "destructive" });
       return;
     }
+    if (faltaEndereco(secretaria, enderecoCompleto, localDemanda, assunto, descricao)) {
+      setValidationErrors(prev => ({ ...prev, endereco: true }));
+      setFormTab("dados");
+      toast({ ...AVISO_ENDERECO, variant: "destructive" });
+      return;
+    }
     // Prevent double-click or stuck state
     if (isGenerating) return;
     setIsGenerating(true);
@@ -933,6 +940,7 @@ export default function Oficios() {
     const errors: Record<string, boolean> = {};
     // numero is auto-reserved, no validation needed
     if (faltaSecretaria(outraCidade, secretaria)) errors.secretaria = true;
+    if (faltaEndereco(secretaria, enderecoCompleto, localDemanda, assunto, descricao)) errors.endereco = true;
     return errors;
   };
 
@@ -969,6 +977,7 @@ export default function Oficios() {
       setValidationErrors(errors);
       setFormTab("dados");
       if (errors.secretaria) toast({ ...AVISO_SECRETARIA, variant: "destructive" });
+      else if (errors.endereco) toast({ ...AVISO_ENDERECO, variant: "destructive" });
       return null;
     }
 
