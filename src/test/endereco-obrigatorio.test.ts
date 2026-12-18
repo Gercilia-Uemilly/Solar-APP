@@ -54,8 +54,16 @@ describe("ofício do WhatsApp sem endereço (Issue #33)", () => {
     expect(faltaEnderecoOficioWhatsApp({ assunto: "Lote", conteudo: "lote na rua joão pinheiro, 45 bairro centro" })).toBe(
       false,
     );
+  });
+  it("ponto de referência sem nome de rua não basta mais", () => {
     expect(
       faltaEnderecoOficioWhatsApp({ assunto: "Tapa buraco", conteudo: "buraco em frente à Escola Messias Pedreiro" }),
+    ).toBe(true);
+    expect(
+      faltaEnderecoOficioWhatsApp({
+        assunto: "Tapa buraco",
+        conteudo: "buraco na Avenida Rondon Pacheco, em frente à Escola Messias Pedreiro, bairro Tibery",
+      }),
     ).toBe(false);
   });
   it("não aceita referência vaga no texto", () => {
@@ -75,6 +83,33 @@ describe("ofício do WhatsApp sem endereço (Issue #33)", () => {
         conteudo: "Mãe pede vaga para o filho de 5 anos na escola municipal do bairro",
       }),
     ).toBe(false);
+  });
+  it("barra o 2592: local inventado sem rua (Issue do 18/12)", () => {
+    expect(
+      faltaEnderecoOficioWhatsApp({
+        secretaria_identificada: "Secretaria Municipal de Serviços Urbanos",
+        assunto: "Mato alto e acúmulo de lixo em terreno",
+        local_demanda: "um terreno na frente da casa da Emily",
+        endereco_completo: "um terreno na frente da casa da Emily",
+        conteudo: "Segundo a moradora, um terreno na frente da casa da Emily está com mato alto e lixo.",
+      }),
+    ).toBe(true);
+  });
+  it("barra endereço sem nome de rua, como o do 2573", () => {
+    expect(
+      faltaEnderecoOficioWhatsApp({
+        secretaria_identificada: "Serviços Urbanos",
+        assunto: "Terreno baldio",
+        local_demanda: "ao lado da casa 325 CAS1 - Canaã",
+        conteudo: "terreno baldio ao lado da casa 325 CAS1, no bairro Canaã",
+      }),
+    ).toBe(true);
+    expect(faltaEnderecoOficioWhatsApp({ assunto: "Lote", local_demanda: "não informado", conteudo: "lote sujo" })).toBe(true);
+  });
+  it("gera com rua, número de rua ou CEP", () => {
+    expect(faltaEnderecoOficioWhatsApp({ assunto: "Lote", local_demanda: "Rua das Acácias, 120 - Canaã" })).toBe(false);
+    expect(faltaEnderecoOficioWhatsApp({ assunto: "Lote", local_demanda: "Rua 10, 45 - Morumbi" })).toBe(false);
+    expect(faltaEnderecoOficioWhatsApp({ assunto: "Lote", conteudo: "lote sujo, CEP 38400-123" })).toBe(false);
   });
   it("monta o aviso para a linha do operador", () => {
     const msg = mensagemFaltaEndereco("Limpeza de lote", "005321");
