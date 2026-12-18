@@ -38,6 +38,7 @@ import { createDuplicateLookup } from "@/lib/duplicateDetection";
 import { ensureDriveConnected, getDriveAuthDescription, getDriveErrorMessage, isDriveAuthRequired } from "@/lib/driveUploadStatus";
 import { sha256Blob, validarIntegridadeDrive } from "@/lib/exportIntegrity";
 import { canEditOficioContent } from "@/lib/oficioPermissions";
+import { isAutorInativo, mapaDePerfis, ROTULO_USUARIO_INATIVO } from "@/lib/autorInativo";
 import logoCamara from "@/assets/logo-camara.png";
 import logoFabao from "@/assets/logo-fabao.png";
 import assinaturaFabao from "@/assets/assinatura-fabao-clean.png";
@@ -365,6 +366,16 @@ export default function MeusOficios() {
   };
 
   // fetchOficios is provided by useOficios hook with realtime sync
+
+  // Perfis (ativo/inativo) para marcar ofícios de quem saiu do Solar
+  const [perfisAtivos, setPerfisAtivos] = useState<Map<string, boolean | null> | null>(null);
+  useEffect(() => {
+    let cancelado = false;
+    supabase.from("profiles").select("id, active").then(({ data, error }) => {
+      if (!cancelado && !error) setPerfisAtivos(mapaDePerfis(data));
+    });
+    return () => { cancelado = true; };
+  }, []);
 
   const operadores = useMemo(() => {
     const names = new Set<string>();
@@ -1054,7 +1065,12 @@ export default function MeusOficios() {
                   </div>
                 </TableCell>
                 <TableCell className="text-muted-foreground text-sm">{new Date(o.created_at).toLocaleDateString("pt-BR")}</TableCell>
-                <TableCell className="text-sm text-muted-foreground">{o.operador_nome || "-"}</TableCell>
+                <TableCell className="text-sm text-muted-foreground">
+                  {o.operador_nome || "-"}
+                  {isAutorInativo(o.author_id, perfisAtivos) && (
+                    <span className="block text-[10px] uppercase tracking-wide text-muted-foreground/80">{ROTULO_USUARIO_INATIVO}</span>
+                  )}
+                </TableCell>
                 <TableCell className="text-right">
                   <div className="flex items-center justify-end gap-1">
                     <VersionHistoryDialog oficioId={o.id} oficioNumero={o.numero} onRestored={fetchOficios} />
