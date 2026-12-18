@@ -7,6 +7,7 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 import { buscarContatoPorTelefone, normalizePhoneBR as normalizePhonePlanilha } from "../_shared/zapReqContatos.ts";
 import { enviarWhatsApp, whatsappProviderConfigurado } from "../_shared/whatsappSender.ts";
+import { faltaEnderecoOficioWhatsApp, mensagemFaltaEndereco } from "../_shared/enderecoObrigatorio.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -109,6 +110,56 @@ serve(async (req) => {
     if (descricaoBruta.length < 10) {
       return new Response(JSON.stringify({ error: "descrição muito curta" }), {
         status: 400,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
+    // Mesma regra da tela (Issue #31): serviço no local sem endereço nem ponto de
+    // referência não é gerado. O ofício fica como rascunho e a linha do operador
+    // recebe um aviso para pedir o endereço à pessoa.
+    if (faltaEnderecoOficioWhatsApp(oficio)) {
+      // O gatilho do banco e a chamada direta do criar-oficio-whatsapp chegam quase
+      // juntos; só quem conseguir marcar o ofício manda o aviso.
+      const { data: marcado } = await admin
+        .from("oficios")
+        .update({ marcador: "aguardando", updated_at: new Date().toISOString() })
+        .eq("id", oficioId)
+        .is("marcador", null)
+        .select("id");
+      const mensagem = mensagemFaltaEndereco(oficio.assunto, oficio.codigo_z);
+      let aviso: any = { skipped: true, motivo: "ja_avisado" };
+      if (marcado && marcado.length > 0) {
+        aviso = { skipped: true, motivo: "origem_sem_devolucao" };
+        try {
+          if (origensAceitas.includes(origemNormalizada)) {
+            const contato =
+              buscarContatoPorTelefone(oficio.linha_telefonica) ||
+              buscarContatoPorTelefone(oficio.telefone_recebimento);
+            const destino =
+              normalizePhoneBR(oficio.linha_telefonica) ||
+              normalizePhoneBR(oficio.telefone_recebimento) ||
+              (contato ? normalizePhonePlanilha(contato.telefone) : "");
+            const provider = whatsappProviderConfigurado();
+            if (destino && provider !== "none") {
+              aviso = { destino, provider, resposta: await enviarWhatsApp(destino, mensagem) };
+            } else {
+              aviso = { skipped: true, motivo: !destino ? "sem_telefone_operador" : "whatsapp_nao_configurado" };
+            }
+          }
+        } catch (avisoErr: any) {
+          console.error("Falha ao avisar falta de endereço:", avisoErr?.message || avisoErr);
+          aviso = { error: avisoErr?.message || String(avisoErr) };
+        }
+      }
+      return new Response(JSON.stringify({
+        skipped: true,
+        bloqueado: "falta_endereco",
+        reason: "serviço no local sem endereço ou ponto de referência",
+        oficio_id: oficioId,
+        mensagem,
+        whatsapp: aviso,
+      }), {
+        status: 200,
         headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
     }
