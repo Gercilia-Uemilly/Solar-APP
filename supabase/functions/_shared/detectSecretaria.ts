@@ -2,8 +2,8 @@
 // operador/Agente JR não informou um destinatário conhecido.
 
 const SECRETARIA_MAP: Record<string, string[]> = {
-  "Serviços Urbanos": ["capina","roçagem","limpeza","matagal","terreno baldio","poda","árvore","iluminação","poste","lâmpada","coleta","lixo","entulho","bueiro","calçada","praça","parque","buraco","tapa-buraco","tapa buraco"],
-  "Infraestrutura": ["nivelamento","manutenção de via","manutenção de vias","leito carroçável","reparo na pista","erosão","obra","ponte","viaduto","estrada","recapeamento","recapear","asfalto","asfáltico","asfáltica","pavimentação","pavimentar"],
+  "Serviços Urbanos": ["capina","roçagem","limpeza","matagal","terreno baldio","poda","árvore","iluminação","poste","lâmpada","coleta","lixo","entulho","bueiro","calçada","praça","parque"],
+  "Infraestrutura": ["buraco","tapa-buraco","tapa buraco","nivelamento","manutenção de via","manutenção de vias","leito carroçável","reparo na pista","erosão","obra","ponte","viaduto","estrada","recapeamento","recapear","asfalto","asfáltico","asfáltica","pavimentação","pavimentar"],
   "Saúde": ["saúde","UBS","hospital","posto de saúde","médico","dengue","fumacê","vacina","ambulância","SAMU","UPA"],
   "Trânsito e Transportes (SETTRAN)": ["trânsito","semáforo","sinalização","faixa de pedestre","lombada","quebra-mola","quebra mola","redutor de velocidade","ônibus","transporte"],
   "Gestão Ambiental e Sustentabilidade": ["meio ambiente","ambiental","desmatamento","queimada","poluição","córrego","nascente"],
@@ -26,6 +26,9 @@ const REGRAS_FORTES: { secretaria: string; termos: string[] }[] = [
   // Recapeamento/asfalto e manutenção viária são da Infraestrutura.
   { secretaria: "Infraestrutura", termos: ["recape", "recapea", "asfaltic", "pavimentac", "pavimentar", "nivelamento", "manutencao de via", "leito carrocavel", "reparo na pista"] },
   { secretaria: "Serviços Urbanos", termos: ["terreno baldio", "matagal", "calcada", "passeio publico"] },
+  // Tapa-buraco na rua é da Infraestrutura (pedido da Gercilia, 18/12). Buraco na
+  // calçada ou em terreno baldio fica com Serviços Urbanos pela regra de cima.
+  { secretaria: "Infraestrutura", termos: ["tapa buraco", "tapa-buraco", "buraco"] },
 ];
 
 const semAcento = (t: string) =>

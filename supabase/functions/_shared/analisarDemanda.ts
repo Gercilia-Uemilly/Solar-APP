@@ -44,7 +44,7 @@ export const MATRIZ_COMPETENCIAS = [
   },
   {
     orgao: "Infraestrutura",
-    padrao: /nivelamento|manutencao\s+(?:de|das|da)\s+(?:vias?|ruas?)|leito\s+carrocavel|reparos?\s+na\s+pista|recape|asfaltic|pavimentac/,
+    padrao: /tapa[\s-]?buracos?|\bburacos?\b|nivelamento|manutencao\s+(?:de|das|da)\s+(?:vias?|ruas?)|leito\s+carrocavel|reparos?\s+na\s+pista|recape|asfaltic|pavimentac/,
     justificativa: "A providência atinge a via, a pista ou o leito carroçável, competência de Infraestrutura.",
   },
   {
