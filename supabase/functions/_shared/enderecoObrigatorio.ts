@@ -102,19 +102,40 @@ export interface OficioWhatsAppEndereco {
   conteudo?: string | null;
 }
 
-/** true = não gerar: é serviço no local e não há endereço nem ponto de referência. */
+/** Palavras que vêm depois de "rua"/"avenida" e não são nome de rua ("rua da minha casa"). */
+const NAO_E_NOME_DE_RUA = new Set([
+  "minha", "meu", "minhas", "meus", "sua", "seu", "nossa", "nosso", "dela", "dele", "deles", "delas",
+  "casa", "frente", "cima", "baixo", "tras", "lado", "perto", "onde", "aqui", "ali", "la", "esta", "essa",
+  "aquela", "principal", "debaixo", "inteira", "toda", "todo", "mesma", "mesmo", "nao", "sem", "que",
+  "pessoa", "solicitante", "moradora", "morador", "escola", "igreja", "praca", "informado", "informada",
+  "desde", "ha", "faz", "com", "para", "pra", "por", "e", "tem", "ta", "esta", "fica",
+]);
+
+/**
+ * Endereço de verdade para ofício do WhatsApp: nome da rua/avenida (ex.: "Rua das Acácias")
+ * ou CEP. Ponto de referência sozinho ("na frente da casa da Emily", ofício 2592) não basta.
+ */
+export function temRuaDeVerdade(texto: string | null | undefined): boolean {
+  const t = norm((texto || "").replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ");
+  if (!t.trim()) return false;
+  if (CEP.test(t)) return true;
+  const re = /(?:^|[^a-z0-9])(?:rua|r\.|avenida|av\.?|alameda|al\.|travessa|tv\.|rodovia|estrada|praca|anel viario)\s+(?:d[aoe]s?\s+)?([a-z0-9]+)/g;
+  for (const m of t.matchAll(re)) {
+    const nome = m[1];
+    if (/^\d+$/.test(nome) || (nome.length >= 3 && !NAO_E_NOME_DE_RUA.has(nome))) return true;
+  }
+  return false;
+}
+
+/**
+ * true = não gerar: é serviço no local e não há nome de rua/avenida (ou CEP)
+ * no endereço, no local ou no texto. Antes um local qualquer bastava e o 2592
+ * saiu com "um terreno na frente da casa da Emily".
+ */
 export function faltaEnderecoOficioWhatsApp(o: OficioWhatsAppEndereco): boolean {
   const conteudo = (o.conteudo || "").replace(/<[^>]+>/g, " ");
-  const falta = faltaEndereco(
-    o.secretaria_identificada,
-    o.endereco_completo,
-    o.local_demanda,
-    o.assunto,
-    o.tipo_demanda,
-    conteudo,
-  );
-  if (!falta) return false;
-  return !enderecoNoTexto(conteudo);
+  if (!exigeEndereco(o.secretaria_identificada, o.assunto, o.tipo_demanda, conteudo)) return false;
+  return !(temRuaDeVerdade(o.endereco_completo) || temRuaDeVerdade(o.local_demanda) || temRuaDeVerdade(conteudo));
 }
 
 export function mensagemFaltaEndereco(
