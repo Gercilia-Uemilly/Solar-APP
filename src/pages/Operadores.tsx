@@ -249,7 +249,7 @@ export default function Operadores() {
     if (error) {
       toast({ title: "Erro ao remover", description: error.message, variant: "destructive" });
     } else {
-      toast({ title: "Usuário removido com sucesso!" });
+      toast({ title: "Operador desativado", description: "Os ofícios dele continuam no Solar." });
       if (viewProfile?.id === deleteUserId) {
         setShowView(false);
         setViewProfile(null);
@@ -643,7 +643,7 @@ export default function Operadores() {
           <AlertDialogHeader>
             <AlertDialogTitle>Remover acesso do operador?</AlertDialogTitle>
             <AlertDialogDescription>
-              Esta ação é irreversível. O usuário será removido permanentemente do sistema e perderá todo o acesso.
+              O operador perde o acesso ao Solar. Os ofícios que ele fez continuam na lista, com o autor marcado como "Usuário inativo". Dá para reativar depois.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

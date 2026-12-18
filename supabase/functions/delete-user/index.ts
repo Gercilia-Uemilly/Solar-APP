@@ -28,14 +28,19 @@ Deno.serve(async (req) => {
 
     const adminClient = createClient(supabaseUrl, serviceKey);
 
-    // Delete from profiles (cascade will handle user_roles)
-    await adminClient.from("profiles").delete().eq("id", userId);
-    
-    // Delete from auth
-    const { error } = await adminClient.auth.admin.deleteUser(userId);
+    // Quem sai do Solar não é apagado: apagar a conta apagava junto todos os
+    // ofícios da pessoa. Agora a conta fica desativada (sem acesso) e os
+    // ofícios continuam na lista, com o autor marcado como "Usuário inativo".
+    const { error: profileError } = await adminClient
+      .from("profiles")
+      .update({ active: false })
+      .eq("id", userId);
+    if (profileError) throw profileError;
+
+    const { error } = await adminClient.auth.admin.updateUserById(userId, { ban_duration: "876000h" });
     if (error) throw error;
 
-    return new Response(JSON.stringify({ success: true }), {
+    return new Response(JSON.stringify({ success: true, deactivated: true }), {
       headers: { ...corsHeaders, "Content-Type": "application/json" },
     });
   } catch (e) {
