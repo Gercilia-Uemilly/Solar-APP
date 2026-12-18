@@ -1,7 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
+import { Blob as NodeBlob, File as NodeFile } from "node:buffer";
 import { PDFDocument } from "pdf-lib";
 import { composeOficioPdf } from "@/lib/oficioPdfPipeline";
 import { mergePdfWithAnexos } from "@/lib/mergePdfAnexos";
+
+// jsdom não implementa arrayBuffer nos arquivos; usa as APIs completas do Node.
+vi.stubGlobal("Blob", NodeBlob);
+vi.stubGlobal("File", NodeFile);
 
 // PNG 1x1 válido, suficiente para o pdf-lib incorporar como foto.
 const PNG_1X1 =
@@ -17,7 +22,7 @@ async function pdfComPaginas(paginas: number): Promise<Blob> {
 }
 
 async function contarPaginas(blob: Blob): Promise<number> {
-  return (await PDFDocument.load(await blob.arrayBuffer())).getPageCount();
+  return (await PDFDocument.load(new Uint8Array(await blob.arrayBuffer()))).getPageCount();
 }
 
 describe("composeOficioPdf — fotos em página própria, em qualquer conversor", () => {

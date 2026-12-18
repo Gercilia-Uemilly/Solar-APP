@@ -297,7 +297,7 @@ async function uploadDocxAsGoogleDoc(
         Authorization: `Bearer ${accessToken}`,
         "Content-Type": `multipart/related; boundary=${boundary}`,
       },
-      body,
+      body: new Uint8Array(body).buffer,
     }
   );
 

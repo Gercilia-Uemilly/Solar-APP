@@ -266,7 +266,7 @@ async function updateDriveFile(
         Authorization: `Bearer ${accessToken}`,
         "Content-Type": `multipart/related; boundary=${boundary}`,
       },
-      body,
+      body: new Uint8Array(body).buffer,
     }
   );
 
@@ -311,7 +311,7 @@ async function uploadToDrive(
         Authorization: `Bearer ${accessToken}`,
         "Content-Type": `multipart/related; boundary=${boundary}`,
       },
-      body,
+      body: new Uint8Array(body).buffer,
     }
   );
 
