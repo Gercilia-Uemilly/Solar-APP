@@ -1,5 +1,10 @@
 import { describe, it, expect } from "vitest";
 import { exigeEndereco, faltaEndereco } from "@/lib/enderecoObrigatorio";
+import {
+  enderecoNoTexto,
+  faltaEnderecoOficioWhatsApp,
+  mensagemFaltaEndereco,
+} from "../../supabase/functions/_shared/enderecoObrigatorio";
 
 describe("endereço obrigatório", () => {
   it("exige para limpeza de lote em Serviços Urbanos", () => {
@@ -22,5 +27,60 @@ describe("endereço obrigatório", () => {
   });
   it("não pede endereço quando o tipo não exige", () => {
     expect(faltaEndereco("Saúde", "", "", "esclarecimento sobre contrato")).toBe(false);
+  });
+});
+
+describe("ofício do WhatsApp sem endereço (Issue #33)", () => {
+  const lote2298 = {
+    secretaria_identificada: "Serviços Urbanos",
+    assunto: "Limpeza de lote",
+    conteudo:
+      "Solicito a limpeza do lote em frente à casa da pessoa, com mato alto e ratos, " +
+      "conforme registro realizado em 11/11/2026, às 16:41",
+  };
+
+  it("barra o caso do ofício 2298", () => {
+    expect(faltaEnderecoOficioWhatsApp(lote2298)).toBe(true);
+  });
+  it("trata 'casa da pessoa' e 'no local indicado' como sem endereço", () => {
+    expect(faltaEnderecoOficioWhatsApp({ ...lote2298, local_demanda: "em frente à casa da pessoa" })).toBe(true);
+    expect(faltaEnderecoOficioWhatsApp({ ...lote2298, endereco_completo: "no local indicado" })).toBe(true);
+  });
+  it("gera quando o endereço vem no campo ou no texto", () => {
+    expect(faltaEnderecoOficioWhatsApp({ ...lote2298, endereco_completo: "Rua Bernardo Guimarães, 500" })).toBe(false);
+    expect(
+      faltaEnderecoOficioWhatsApp({ assunto: "Limpeza de lote", conteudo: "lote com mato na Rua das Andorinhas" }),
+    ).toBe(false);
+    expect(faltaEnderecoOficioWhatsApp({ assunto: "Lote", conteudo: "lote na rua joão pinheiro, 45 bairro centro" })).toBe(
+      false,
+    );
+    expect(
+      faltaEnderecoOficioWhatsApp({ assunto: "Tapa buraco", conteudo: "buraco em frente à Escola Messias Pedreiro" }),
+    ).toBe(false);
+  });
+  it("não aceita referência vaga no texto", () => {
+    expect(faltaEnderecoOficioWhatsApp({ assunto: "Tapa buraco", conteudo: "buraco na rua da minha casa desde 2025" })).toBe(
+      true,
+    );
+    expect(faltaEnderecoOficioWhatsApp({ assunto: "Poda", conteudo: "poda da árvore, contato 99999-8888" })).toBe(true);
+  });
+  it("não exige endereço para pedido social de pessoa em situação de rua", () => {
+    expect(exigeEndereco("Desenvolvimento Social", "pessoa em situação de rua precisa de abrigo")).toBe(false);
+  });
+  it("não exige endereço para vaga em escola", () => {
+    expect(
+      faltaEnderecoOficioWhatsApp({
+        secretaria_identificada: "Educação",
+        assunto: "Vaga em escola",
+        conteudo: "Mãe pede vaga para o filho de 5 anos na escola municipal do bairro",
+      }),
+    ).toBe(false);
+  });
+  it("monta o aviso para a linha do operador", () => {
+    const msg = mensagemFaltaEndereco("Limpeza de lote", "005321");
+    expect(msg).toContain("NÃO gerado");
+    expect(msg).toContain("Assunto: Limpeza de lote");
+    expect(msg).toContain("Contato: 005321");
+    expect(enderecoNoTexto("pedido via WhatsApp")).toBe(false);
   });
 });
