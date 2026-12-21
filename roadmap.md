@@ -1,5 +1,7 @@
 # Roadmap
 
+- [ ] Migrar o Solar para banco externo sem apagar os dados originais — plano preparado; execução aguarda o banco atual voltar, exportação validada, homologação e autorização final.
+
 - [x] Geração de ofícios voltou à OpenAI própria; somente generate-oficio publicada, 36 testes passaram e geração autenticada na tela retornou 200 com assunto automático e prévia; envio ao Drive intacto.
 
 - [x] Localizar o ofício 434 da operadora Kellem: número usado em 20/03/2026 por Gercilia Uemilly, sem documento vinculado, registro na lixeira ou backup; primeiro ofício da Kellen é o 616, de 02/04/2026.
