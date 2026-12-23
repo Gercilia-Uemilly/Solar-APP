@@ -2,6 +2,7 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { callOpenAIOficio, toGeminiMessages } from "../_shared/openaiOficio.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { resolverChaveSecretaria } from "../_shared/oficioUtils.ts";
+import { prepararConteudoRedacao } from "./redacao.ts";
 import { analisarDemandaLocal, criarPromptAnaliseSemantica, garantirAssuntoSugerido, removerRegistroTecnicoInterno, validarAnaliseSemantica, type AnaliseDemanda } from "../_shared/analisarDemanda.ts";
 
 const corsHeaders = {
@@ -266,13 +267,13 @@ serve(async (req) => {
     // "do" for masculine nouns; "da" for feminine
     const masculineStarts = ['Departamento', 'Instituto', 'PROCON', 'Ministério', 'Batalhão', 'Hospital', 'Processamento', 'DNIT'];
     const artigo = masculineStarts.some(p => nomeOrgao.startsWith(p)) ? 'o' : 'a';
-    // Conclusão fixa padronizada (parte estática que segue ao §4) — encaminhamento + agradecimento
+    // Conclusão fixa padronizada após o corpo completo — encaminhamento + agradecimento
     const conclusaoEncaminhamento = `Assim, encaminha-se o presente para apreciação d${artigo} ${nomeOrgao}, solicitando-se a análise do pleito e a manifestação quanto à sua viabilidade, bem como a indicação de eventual previsão para execução do serviço.\n\nNa certeza de contar com o vosso pronto atendimento, desde já agradeço.`;
 
     const ehMudancaDirecao = isMudancaDirecaoRua(textoCompleto);
 
     const TEMPLATE_MUDANCA_DIRECAO = `MODELO OBRIGATÓRIO PARA PEDIDOS DE MUDANÇA DE DIREÇÃO/SENTIDO DE RUA:
-Use EXATAMENTE a estrutura abaixo, adaptando APENAS o nome da rua, bairro e ponto de referência (ex.: escola, comércio) com base nos dados fornecidos. NÃO altere o tom, a ordem dos parágrafos nem invente fatos. Mantenha <strong> nos locais e pontos críticos.
+Use a estrutura abaixo como referência institucional, incluindo SOMENTE fatos fornecidos. Preserve também todos os detalhes, pedidos e perguntas adicionais do conteúdo recebido, com parágrafos adicionais quando necessário. NÃO invente fatos. Mantenha <strong> nos locais e pontos críticos.
 
 <p>Este parlamentar, no uso de suas prerrogativas legais e regimentais, vem respeitosamente solicitar a realização de estudos técnicos e a adoção de medidas viárias cabíveis na <strong>[NOME DA RUA/VIA]</strong>, localizada no <strong>Bairro [NOME DO BAIRRO]</strong>[, em frente à <strong>[PONTO DE REFERÊNCIA]</strong> — incluir somente se houver].</p>
 <p>Conforme relatos encaminhados a este gabinete, o tráfego na referida via tem causado <strong>transtornos significativos</strong>[, especialmente nos horários de entrada e saída dos alunos — incluir somente se houver escola/creche]. A atual configuração do local tem resultado em <strong>congestionamentos frequentes</strong>, dificuldades para a <strong>travessia segura de pedestres</strong> e problemas relacionados ao <strong>estacionamento inadequado</strong>.</p>
@@ -287,11 +288,11 @@ ${ehMudancaDirecao ? `\n${TEMPLATE_MUDANCA_DIRECAO}\n` : ''}
 
 ═══ REGRAS CRÍTICAS NÃO NEGOCIÁVEIS ═══
 1. NUNCA usar linguagem coloquial, gírias ou tom de conversa.
-2. NUNCA copiar frases literais do usuário — sempre reescrever em linguagem institucional.
+2. Reescrever em linguagem institucional sem perder o conteúdo. Preserve formulações já formais, termos técnicos e o sentido de cada pergunta; não reescreva apenas por reescrever.
 3. NÃO identifique o solicitante/demandante no corpo. Exceção: identifique paciente ou pessoa atendida somente quando indispensável à providência e expressamente informado na solicitação.
 4. NUNCA repetir bairro, endereço ou logradouro — cada informação aparece UMA ÚNICA vez, somente no §1.
 5. NUNCA inventar dados, nomes, números de casa, estatísticas, datas ou fatos não fornecidos. Se algo não foi mencionado no CONTEÚDO RECEBIDO ou nos campos estruturados, NÃO ESCREVA. Prefira omitir a inventar.
-6. NUNCA fugir da estrutura de 4 parágrafos.
+6. NUNCA resumir um texto elaborado para caber em quatro parágrafos. A extensão do corpo deve acompanhar a quantidade de informações pertinentes; use parágrafos adicionais quando necessários.
 7. NUNCA alterar o texto da conclusão fixa fornecida.
 8. SEMPRE use "redutor de velocidade" no lugar de "quebra-mola", "quebra mola" ou "lombada".
 9. PRESERVE LITERALMENTE números de logradouro (nº/número da casa). Se o endereço informado contiver "nº 1234" ou ", 1234", esse número DEVE aparecer EXATAMENTE igual no §1, no formato "nº 1234". NUNCA arredonde, omita ou altere o número.
@@ -302,12 +303,13 @@ ${ehMudancaDirecao ? `\n${TEMPLATE_MUDANCA_DIRECAO}\n` : ''}
 14. NUNCA inclua data ou hora de registro técnico, horário de atendimento, protocolo interno, logs ou metadados de processamento (ex.: "em registro datado de..., às...", "O registro foi formalizado em..., às...", "registrado em... às..."). Preserve datas/horários APENAS quando forem fatos essenciais do problema relatado pelo cidadão (ex.: horário em que um ônibus atrasou).
 15. NUNCA escreva "casa da pessoa", "casa do solicitante", "residência do munícipe" nem expressão equivalente no lugar do endereço. Use o logradouro/ponto informado; se não houver endereço, escreva "no local indicado" (sem inventar).
 
-═══ ESTRUTURA OBRIGATÓRIA — EXATAMENTE 4 PARÁGRAFOS + CONCLUSÃO FIXA ═══
+═══ ESTRUTURA INSTITUCIONAL — CORPO COMPLETO + CONCLUSÃO FIXA ═══
 §1 (INTRODUÇÃO COM SOLICITAÇÃO): Iniciar com "Este parlamentar, no uso de suas prerrogativas legais e regimentais, vem respeitosamente solicitar...". Citar a ação, o local (rua + número quando informado) e o bairro UMA ÚNICA VEZ. Quando houver número de logradouro, escreva no formato "Rua XXX, nº NNNN". Destacar com <strong> o tipo de serviço, a rua (com número) e o bairro.
 §2 (RELATO): Iniciar OBRIGATORIAMENTE com "Conforme relatos encaminhados a este gabinete,...". Descrever o problema de forma objetiva e institucional. NÃO repetir o endereço nem o bairro. Destacar com <strong> os pontos críticos.
 §3 (CONSEQUÊNCIAS): Descrever consequências realistas e proporcionais — sem dramatizar, sem inventar. Destacar com <strong> os riscos e impactos relevantes. NÃO repetir endereço/bairro.
-§4 (SOLICITAÇÃO FORMAL — PRIMEIRO PARÁGRAFO DA CONCLUSÃO FIXA): Escrever EXATAMENTE no formato: "Diante do exposto, solicita-se a adoção da seguinte providência: <strong>[AÇÃO ESPECÍFICA EXTRAÍDA DO CONTEXTO]</strong>, a fim de garantir <strong>[FINALIDADE PERTINENTE]</strong>." Substituir [AÇÃO ESPECÍFICA] e [FINALIDADE] com base no contexto fornecido. NÃO repetir endereço/bairro.
-§5 e §6 (ENCAMINHAMENTO + AGRADECIMENTO): Reproduzir LITERALMENTE, sem qualquer alteração, os 2 parágrafos fornecidos no campo "ENCAMINHAMENTO FIXO" do prompt do usuário.
+DETALHAMENTO E QUESITOS: Após o relato, acrescente os parágrafos necessários para preservar argumentos, histórico, justificativas e TODOS os pedidos de informação. Cada pergunta pertinente deve aparecer como quesito próprio em um <p>, mantendo o sentido interrogativo; preserve a numeração informada, se houver. Não invente respostas, não agrupe perguntas distintas em uma pergunta genérica e não elimine perguntas para encurtar o documento. Não crie consequências se não houver suporte no relato.
+SOLICITAÇÃO FORMAL (após o detalhamento e os quesitos): Usar "Diante do exposto, solicita-se...", incluindo TODAS as providências pertinentes extraídas do contexto e sua finalidade, sem reduzi-las a uma única ação genérica. NÃO repetir endereço/bairro.
+ENCAMINHAMENTO + AGRADECIMENTO (os 2 últimos parágrafos, independentemente do tamanho do corpo): Reproduzir LITERALMENTE, sem qualquer alteração, os 2 parágrafos fornecidos no campo "ENCAMINHAMENTO FIXO" do prompt do usuário.
 
 ═══ USO DE NEGRITO (<strong>) ═══
 Obrigatório nos §1, §2, §3 e §4 para destacar: tipo de serviço, rua/local, bairro, riscos, providência solicitada e finalidade.
@@ -320,7 +322,7 @@ Resumido e objetivo. Prioridade: tipo de ação > rua > bairro. Inclua o bairro 
 PROIBIDO escrever "Bairro não informado", "bairro a definir", "[BAIRRO]" ou qualquer marcador equivalente — no assunto OU no corpo. Se o bairro não foi informado, simplesmente OMITA a menção ao bairro em todo o documento.
 
 ═══ FIDELIDADE ÀS INFORMAÇÕES RECEBIDAS ═══
-Todas as informações concretas e pertinentes presentes no CONTEÚDO RECEBIDO (locais, datas de fatos, números, nomes necessários, pedidos, queixas) DEVEM aparecer no ofício. Metadados técnicos e horários de registro NÃO são informações pertinentes. É PROIBIDO descartar a informação principal do relato para deixar o texto mais curto ou mais elegante. Antes de finalizar, confira mentalmente item por item do conteúdo recebido e garanta que nenhum foi omitido.
+Todas as informações concretas e pertinentes presentes no CONTEÚDO RECEBIDO (locais, datas de fatos, números, nomes necessários, argumentos, histórico, pedidos, queixas, perguntas diretas e indiretas) DEVEM aparecer no ofício. Metadados técnicos e horários de registro NÃO são informações pertinentes. É PROIBIDO descartar informações para deixar o texto mais curto ou mais elegante. Apenas o ASSUNTO é resumido, nunca o corpo de um relato elaborado. Antes de finalizar, confira item por item, incluindo o final do texto, e garanta que nenhum pedido ou pergunta foi omitido.
 
 ═══ TRATAMENTO DE ENTRADAS RUINS ═══
 Se a entrada for curta, confusa, coloquial ou em formato de comando: interpretar a intenção, completar de forma coerente e reescrever em linguagem institucional formal. Nunca reproduzir texto original como está.
@@ -332,16 +334,16 @@ RETORNE APENAS JSON VÁLIDO: {"oficio":"HTML","assunto_sugerido":"...","secretar
 VOCATIVO: ${vocativo}
 ÓRGÃO: ${nomeOrgao}
 DESTINATÁRIO: ${destinatario || "A identificar"}
-CONTEÚDO RECEBIDO (texto institucional ou comando do operador): ${descricaoLimpa}
+${prepararConteudoRedacao(descricaoLimpa)}
 ${bairro ? `BAIRRO: ${bairro}` : `BAIRRO: não informado — NÃO citar bairro em lugar nenhum, NÃO escrever "Bairro não informado"`}
 ${local ? `ENDEREÇO/LOCAL: ${local}` : `ENDEREÇO/LOCAL: não informado — NÃO inventar endereço`}
 ${numeroLogradouro ? `NÚMERO DO LOGRADOURO (OBRIGATÓRIO usar EXATAMENTE este valor no §1, no formato "nº ${numeroLogradouro}"): ${numeroLogradouro}` : "NÚMERO DO LOGRADOURO: não informado — NÃO inventar"}
 PRIORIDADE: ${prioridade || "Normal"}
 ASSUNTO: ${assunto || "Gerar automaticamente"}
 
-ENCAMINHAMENTO FIXO (use LITERALMENTE como §5 e §6, em 2 tags <p> separadas): "${conclusaoEncaminhamento}"
+ENCAMINHAMENTO FIXO (use LITERALMENTE nos 2 últimos parágrafos, em 2 tags <p> separadas): "${conclusaoEncaminhamento}"
 
-Gere o ofício completo com EXATAMENTE 4 parágrafos institucionais + 2 parágrafos do encaminhamento fixo. NÃO identifique o demandante; identifique paciente somente quando necessário e informado. NÃO repita bairro/endereço fora do §1. NÃO invente dados não fornecidos. ${numeroLogradouro ? `O número "${numeroLogradouro}" DEVE aparecer no §1.` : ""} Retorne apenas JSON válido.`;
+Gere o ofício completo, sem resumir os detalhes, pedidos ou perguntas, com quantos parágrafos institucionais forem necessários + 2 parágrafos do encaminhamento fixo. NÃO identifique o demandante; identifique paciente somente quando necessário e informado. NÃO repita bairro/endereço fora do §1. NÃO invente dados não fornecidos. ${numeroLogradouro ? `O número "${numeroLogradouro}" DEVE aparecer no §1.` : ""} Retorne apenas JSON válido.`;
 
     const { systemInstruction, messages } = toGeminiMessages(SYSTEM_PROMPT, userPrompt);
     // Use the owner's OpenAI account without changing document rules or prompts.
