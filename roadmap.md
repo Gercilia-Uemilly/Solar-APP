@@ -1,5 +1,7 @@
 # Roadmap
 
+- [x] Corrigir alerta QA de edição de duplicados antigos mantendo o número original — 11 testes passaram e verificação automática OK; salvamentos manual, automático, Meus Ofícios e regra histórica conferidos por código, sem teste de salvamento na tela para não gravar dados reais. Exceção de Issue/PR autorizada nesta tarefa; dados e zonas protegidas intactos.
+
 - [ ] Migrar o Solar para banco externo sem apagar os dados originais — plano preparado; execução aguarda o banco atual voltar, exportação validada, homologação e autorização final.
 
 - [x] Geração de ofícios voltou à OpenAI própria; somente generate-oficio publicada, 36 testes passaram e geração autenticada na tela retornou 200 com assunto automático e prévia; envio ao Drive intacto.

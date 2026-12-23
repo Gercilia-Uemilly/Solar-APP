@@ -1032,7 +1032,7 @@ export default function Oficios() {
           .neq("status", "Cancelado")
           .limit(5);
         return (data as { id: string }[] | null) ?? [];
-      });
+      }, oficios.find((o) => o.id === editingOficioId));
       if (conflito) {
         toast({
           title: "Número já usado por outro ofício",
