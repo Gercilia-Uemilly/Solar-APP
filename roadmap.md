@@ -1,5 +1,7 @@
 # Roadmap
 
+- [ ] Investigar e corrigir falha ao reservar número no Novo Ofício (Issue #39) — sessão da administradora abriu normalmente; verificar caso da Kellen, preservar autenticação, WhatsApp/n8n, dados existentes e envio ao Drive.
+
 - [x] Corrigir redação de textos elaborados sem resumir detalhes ou eliminar perguntas — exceção de Issue/PR autorizada; 19 testes passaram, revisão independente sem achados críticos/graves e generate-oficio publicada. Geração real autenticada retornou 200 com dez parágrafos, três perguntas e detalhes preservados, sem salvar documentos. OpenAI própria, autenticação, WhatsApp/n8n e envio ao Drive intactos.
 
 - [x] Corrigir alerta QA de edição de duplicados antigos mantendo o número original — 11 testes passaram e verificação automática OK; salvamentos manual, automático, Meus Ofícios e regra histórica conferidos por código, sem teste de salvamento na tela para não gravar dados reais. Exceção de Issue/PR autorizada nesta tarefa; dados e zonas protegidas intactos.
