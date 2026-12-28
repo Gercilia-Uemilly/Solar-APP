@@ -1,5 +1,6 @@
 import { AUDIO_TERMO_BUCKET, AUDIO_TERMO_PATH, TERMO_AUTORIZACAO_URL, MENSAGEM_TERMO_SOLICITANTE, ehOficioDeSaude, temTermoAnexado } from "@/lib/termoAutorizacao";
 import { acharOficioComNumero } from "@/lib/oficioNumeroDuplicado";
+import { mensagemErroReservaNumero } from "@/lib/erroReservaNumero";
 import { useRef, useState, useEffect, useCallback, useMemo, ChangeEvent } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { Plus, Search, Sparkles, Loader2, Copy, MessageSquare, AlertTriangle, CheckCircle2, Landmark, FileText, Download, Trash2, Calendar, User, MapPin, Phone, X, Pencil, Upload, CloudUpload, Paperclip, Lightbulb, ArrowRight, Undo2, Redo2, Save, BookOpen, SearchCheck, Eye } from "lucide-react";
@@ -461,7 +462,7 @@ export default function Oficios() {
       });
 
       if (error || !data?.numero) {
-        toast({ title: "Erro ao reservar número", description: error?.message || "Tente novamente.", variant: "destructive" });
+        toast({ title: "Erro ao reservar número", description: await mensagemErroReservaNumero(error, data), variant: "destructive" });
         setShowDialog(false);
         return;
       }
@@ -469,7 +470,7 @@ export default function Oficios() {
       setReservedAt(Date.now());
       toast({ title: `Número ${data.numero_completo} reservado` });
     } catch (err) {
-      toast({ title: "Erro ao reservar número", variant: "destructive" });
+      toast({ title: "Erro ao reservar número", description: await mensagemErroReservaNumero(err), variant: "destructive" });
       setShowDialog(false);
     } finally {
       setIsReservingNumber(false);
@@ -951,11 +952,14 @@ export default function Oficios() {
       const { data, error } = await supabase.functions.invoke("reservar-numero-hibrido", {
         body: { ano, user_nome: userName },
       });
-      if (error || !data?.numero) return;
+      if (error || !data?.numero) {
+        toast({ title: "Erro ao reservar número", description: await mensagemErroReservaNumero(error, data), variant: "destructive" });
+        return;
+      }
       setNumero(data.numero_completo || `${data.numero}/${ano}`);
       setReservedAt(Date.now());
-    } catch {
-      /* mantém o aviso; operador tenta de novo */
+    } catch (err) {
+      toast({ title: "Erro ao reservar número", description: await mensagemErroReservaNumero(err), variant: "destructive" });
     }
   };
 
