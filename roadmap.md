@@ -1,6 +1,6 @@
 # Roadmap
 
-- [ ] Abrir PR da correção de cópia antes da edição (Issue #41) — função segura aplicada, 177 testes e build OK; cópia real validada como administradora e como Kellen, com deduplicação e sem leitura de backups pela operadora.
+- [x] Corrigir cópia antes da edição (Issue #41, PR #43) — função segura aplicada, 177 testes e build OK; cópia real validada como administradora e como Kellen, com deduplicação e sem leitura de backups pela operadora.
 - [x] Restaurar os ofícios apagados de Loanne Simão Fagundes (Issue #42) — 8 ofícios recuperados das cópias, totalizando 106 ativos; números, datas, textos e operadora preservados. Exclusão de usuário confirmada como desativação, com ofícios preservados. O 2548/2026 continua sem cópia disponível.
 - [x] Corrigir aviso genérico da reserva de número (Issue #39) — 16 testes passaram; navegador validou reserva real 2680/2026 como Kellen e aviso de sessão expirada simulado. Autenticação, WhatsApp/n8n e envio ao Drive intactos; nenhum ofício salvo.
 - [ ] Confirmar causa da falha original da reserva (Issue #39) — não reproduziu nas contas da administradora e Kellen; aguarda nova ocorrência com o aviso detalhado. Reservas temporárias dos testes expiram normalmente, sem alteração de documentos existentes.
