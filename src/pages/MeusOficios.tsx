@@ -243,10 +243,27 @@ export default function MeusOficios() {
 
   const cleanAssuntoPrefix = useCallback((value: string) => value.replace(/^(?:assunto\s*:\s*)+/i, "").trim(), []);
 
+  const garantirBackup = useCallback(async (oficioId: string) => {
+    try {
+      await saveBackupBeforeEdit(oficioId);
+      return true;
+    } catch (error) {
+      toast({
+        title: "Cópia de segurança não criada",
+        description: error instanceof Error ? error.message : "Nenhuma alteração foi salva. Tente novamente.",
+        variant: "destructive",
+      });
+      return false;
+    }
+  }, [toast]);
+
   const saveFieldToDb = useCallback(async (fields: Record<string, any>) => {
     if (!viewOficio) return;
     setSaveStatus("saving");
-    await saveBackupBeforeEdit(viewOficio.id);
+    if (!(await garantirBackup(viewOficio.id))) {
+      setSaveStatus("error");
+      return;
+    }
     const normalizedFields = { ...fields };
     if (typeof normalizedFields.assunto === "string") {
       normalizedFields.assunto = cleanAssuntoPrefix(normalizedFields.assunto);
@@ -267,7 +284,7 @@ export default function MeusOficios() {
       setViewOficio(prev => prev ? { ...prev, ...normalizedFields } : prev);
       setOficios(prev => prev.map(o => o.id === viewOficio.id ? { ...o, ...normalizedFields } : o));
     }
-  }, [viewOficio, user, profileName, toast, setOficios, cleanAssuntoPrefix]);
+  }, [viewOficio, user, profileName, toast, setOficios, cleanAssuntoPrefix, garantirBackup]);
 
   const getLatestPreviewState = useCallback(() => {
     if (!viewOficio) return null;
@@ -312,6 +329,10 @@ export default function MeusOficios() {
       last_edited_by_name: profileName || user?.email || null,
       last_edited_at: new Date().toISOString(),
     };
+    if (!(await garantirBackup(latestViewOficio.id))) {
+      setSaveStatus("error");
+      return;
+    }
     const { error } = await supabase.from("oficios").update(updatePayload as any).eq("id", latestViewOficio.id);
     if (error) {
       setSaveStatus("error");
@@ -323,7 +344,7 @@ export default function MeusOficios() {
       setViewOficio(prev => prev ? { ...prev, ...updatePayload } : prev);
       setOficios(prev => prev.map(o => o.id === latestViewOficio.id ? { ...o, ...updatePayload } : o));
     }
-  }, [getLatestPreviewState, user, profileName, toast, setOficios]);
+  }, [getLatestPreviewState, user, profileName, toast, setOficios, garantirBackup]);
 
   const handleContentChange = useCallback((newContent: string) => {
     setEditedContent(newContent);
@@ -332,24 +353,27 @@ export default function MeusOficios() {
     
     // Auto-save after 2 seconds
     if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current);
-    autoSaveTimerRef.current = setTimeout(() => {
+    autoSaveTimerRef.current = setTimeout(async () => {
       if (viewOficio) {
         setSaveStatus("saving");
-        supabase.from("oficios").update({
+        if (!(await garantirBackup(viewOficio.id))) {
+          setSaveStatus("error");
+          return;
+        }
+        const { error } = await supabase.from("oficios").update({
           conteudo: newContent,
           last_edited_by: user?.id || null,
           last_edited_by_name: profileName || user?.email || null,
           last_edited_at: new Date().toISOString(),
-        } as any).eq("id", viewOficio.id).then(({ error }) => {
-          setSaveStatus(error ? "error" : "saved");
-          if (!error) {
-            setOriginalContent(newContent);
-            setOficios(prev => prev.map(o => o.id === viewOficio.id ? { ...o, conteudo: newContent } : o));
-          }
-        });
+        } as any).eq("id", viewOficio.id);
+        setSaveStatus(error ? "error" : "saved");
+        if (!error) {
+          setOriginalContent(newContent);
+          setOficios(prev => prev.map(o => o.id === viewOficio.id ? { ...o, conteudo: newContent } : o));
+        }
       }
     }, 2000);
-  }, [viewOficio, user, profileName, setOficios]);
+  }, [viewOficio, user, profileName, setOficios, garantirBackup]);
 
   const handleInlineFieldChange = useCallback((field: string, value: string) => {
     const normalizedValue = field === "assunto" ? cleanAssuntoPrefix(value) : value;
@@ -394,7 +418,7 @@ export default function MeusOficios() {
   };
 
   const handleStatusChange = async (oficioId: string, newStatus: string) => {
-    await saveBackupBeforeEdit(oficioId);
+    if (!(await garantirBackup(oficioId))) return;
 
     const oficioAtual = oficios.find(o => o.id === oficioId);
     const statusPayload: Record<string, any> = { status: newStatus };
@@ -426,6 +450,7 @@ export default function MeusOficios() {
   };
 
   const handleMarcadorChange = async (oficioId: string, marcador: string | null) => {
+    if (!(await garantirBackup(oficioId))) return;
     const { error } = await supabase.from("oficios").update({ marcador } as any).eq("id", oficioId);
     if (!error) {
       setOficios(prev => prev.map(o => o.id === oficioId ? { ...o, marcador } : o));
@@ -438,7 +463,7 @@ export default function MeusOficios() {
     if (!confirm(`Tem certeza que deseja excluir o Ofício nº ${numLabel}?\nEle ficará na Lixeira por 30 dias e pode ser recuperado.`)) return;
     
     // Save backup before soft-delete
-    await saveBackupBeforeEdit(id);
+    if (!(await garantirBackup(id))) return;
 
     const { error } = await supabase.from("oficios").update({
       deleted_at: new Date().toISOString(),

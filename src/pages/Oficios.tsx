@@ -1,6 +1,7 @@
 import { AUDIO_TERMO_BUCKET, AUDIO_TERMO_PATH, TERMO_AUTORIZACAO_URL, MENSAGEM_TERMO_SOLICITANTE, ehOficioDeSaude, temTermoAnexado } from "@/lib/termoAutorizacao";
 import { acharOficioComNumero } from "@/lib/oficioNumeroDuplicado";
 import { mensagemErroReservaNumero } from "@/lib/erroReservaNumero";
+import { saveBackupBeforeEdit } from "@/lib/oficioBackup";
 import { useRef, useState, useEffect, useCallback, useMemo, ChangeEvent } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { Plus, Search, Sparkles, Loader2, Copy, MessageSquare, AlertTriangle, CheckCircle2, Landmark, FileText, Download, Trash2, Calendar, User, MapPin, Phone, X, Pencil, Upload, CloudUpload, Paperclip, Lightbulb, ArrowRight, Undo2, Redo2, Save, BookOpen, SearchCheck, Eye } from "lucide-react";
@@ -81,6 +82,19 @@ interface AIResult {
 export default function Oficios() {
   const { user, isAdmin } = useAuth();
   const { toast } = useToast();
+  const garantirBackup = useCallback(async (oficioId: string) => {
+    try {
+      await saveBackupBeforeEdit(oficioId);
+      return true;
+    } catch (error) {
+      toast({
+        title: "Cópia de segurança não criada",
+        description: error instanceof Error ? error.message : "Nenhuma alteração foi salva. Tente novamente.",
+        variant: "destructive",
+      });
+      return false;
+    }
+  }, [toast]);
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -598,6 +612,10 @@ export default function Oficios() {
           setHistoryIndex(0);
         }
 
+        if (!(await garantirBackup(editingOficioId))) {
+          setDescSaveStatus("✗ Cópia de segurança não criada");
+          return;
+        }
         await supabase.from("oficios").update(updatePayload as any).eq("id", editingOficioId);
         setDescSaveStatus("✓ Salvo automaticamente");
       } catch {
@@ -605,7 +623,7 @@ export default function Oficios() {
       }
     }, 2000);
     return () => clearTimeout(timer);
-  }, [descricao, editingOficioId, showDialog, secretaria, isGenerating, iaPendente]);
+  }, [descricao, editingOficioId, showDialog, secretaria, isGenerating, iaPendente, garantirBackup]);
 
 
     const filtered = oficios.filter(o => {
@@ -867,6 +885,7 @@ export default function Oficios() {
           last_edited_at: new Date().toISOString(),
         };
         o = { ...o, ...updatePayload, ...(extracted.vocativo ? { vocativo: extracted.vocativo } : {}) } as OficioRow;
+        if (!(await garantirBackup(o.id))) return;
         await supabase.from("oficios").update(updatePayload as any).eq("id", o.id);
         setEditingExternalFileContent(true);
       } catch (e: any) {
@@ -1053,6 +1072,7 @@ export default function Oficios() {
     let error;
     let oficioId = editingOficioId;
     if (editingOficioId) {
+      if (!(await garantirBackup(editingOficioId))) return null;
       ({ error } = await supabase.from("oficios").update(payload as any).eq("id", editingOficioId));
     } else {
       const { data: insertData, error: insertError } = await supabase.from("oficios").insert({ ...payload, author_id: user.id, editing_by: user.id, editing_by_name: profileName || user.user_metadata?.full_name || user.email || null, editing_since: new Date().toISOString() }).select("id").single();
@@ -1241,6 +1261,7 @@ export default function Oficios() {
     const numLabel = oficio?.numero || "rascunho";
     if (!confirm(`Tem certeza que deseja excluir o Ofício nº ${numLabel}?\nEle ficará na Lixeira por 30 dias e pode ser recuperado.`)) return;
     
+    if (!(await garantirBackup(id))) return;
     await supabase.from("oficios").update({
       deleted_at: new Date().toISOString(),
       deleted_by: user?.id,
@@ -1665,6 +1686,7 @@ export default function Oficios() {
         last_edited_at: new Date().toISOString(),
       };
       if (editingOficioId) {
+        if (!(await garantirBackup(editingOficioId))) return;
         await supabase.from("oficios").update(payload as any).eq("id", editingOficioId);
       } else {
         const { data: insertData } = await supabase.from("oficios").insert({ ...payload, operador_nome: profileName || user.user_metadata?.full_name || user.email || null, author_id: user.id }).select("id").single();
@@ -1675,7 +1697,7 @@ export default function Oficios() {
       }
     }, 15000);
     return () => { if (autoSaveRef.current) clearTimeout(autoSaveRef.current); };
-  }, [showDialog, editedOficio, assunto, descricao, enderecoCompleto, secretaria, destinatario, numero, solicitante, contatoSolicitante, bairro, cargoDestinatario, localDemanda, dataGeracao, prioridade, linhaTelefonica, codigoZ, origemOficio, editingOficioId, user]);
+  }, [showDialog, editedOficio, assunto, descricao, enderecoCompleto, secretaria, destinatario, numero, solicitante, contatoSolicitante, bairro, cargoDestinatario, localDemanda, dataGeracao, prioridade, linhaTelefonica, codigoZ, origemOficio, editingOficioId, user, garantirBackup]);
 
   return (
     <div className="space-y-6">
@@ -2522,8 +2544,9 @@ export default function Oficios() {
         onOpenChange={setRevisaoOpen}
         resultado={revisaoResult}
         loading={revisaoLoading}
-        onCorrigirCampo={(campo, correcao) => {
-          if (!correcao) return;
+        onCorrigirCampo={async (campo, correcao) => {
+          if (!correcao) return false;
+          if (editingOficioId && !(await garantirBackup(editingOficioId))) return false;
 
           if (campo === "assunto") {
             setAssunto(correcao);
@@ -2545,7 +2568,7 @@ export default function Oficios() {
               setPreviewEditorKey((prev) => prev + 1);
             } else {
               toast({ title: "⚠️ Corrija manualmente", description: correcao || "Verifique o texto no editor." });
-              return;
+              return false;
             }
           }
 
@@ -2561,9 +2584,11 @@ export default function Oficios() {
           }
 
           toast({ title: "✅ Correção aplicada!" });
+          return true;
         }}
-        onCorrigirTudo={() => {
-          if (!revisaoResult?.erros) return;
+        onCorrigirTudo={async () => {
+          if (!revisaoResult?.erros) return false;
+          if (editingOficioId && !(await garantirBackup(editingOficioId))) return false;
 
           let correctedBody = "";
           const updates: Record<string, string> = {};
@@ -2604,6 +2629,7 @@ export default function Oficios() {
           }
 
           toast({ title: "✅ Todas as correções aplicadas!" });
+          return true;
         }}
         onExportarMesmoAssim={() => setRevisaoOpen(false)}
       />

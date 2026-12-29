@@ -64,6 +64,13 @@
       "when": 1797536493945,
       "tag": "0008_restrict_private_models_read_to_approved_users",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1798563021259,
+      "tag": "0009_permitir_backup_oficios_por_operadoras",
+      "breakpoints": true
     }
   ]
 }

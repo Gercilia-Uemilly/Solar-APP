@@ -1,41 +1,45 @@
 import { supabase } from "@/integrations/supabase/client";
-import type { OficioRow } from "@/lib/oficioUtils";
+import { reportError } from "@/lib/observability";
+
+export type BackupResult = "saved" | "recent";
+
+const MENSAGENS_BACKUP_CONHECIDAS = [
+  "Sua sessão expirou. Entre novamente no Solar para criar a cópia de segurança.",
+  "Seu usuário ainda não está aprovado para criar cópias de segurança.",
+  "Ofício não encontrado para criar a cópia de segurança.",
+  "Você só pode criar cópias de segurança dos seus próprios ofícios.",
+];
+
+export function mensagemErroBackup(error: unknown): string {
+  const message = error instanceof Error
+    ? error.message
+    : typeof error === "object" && error !== null && "message" in error
+      ? String((error as { message?: unknown }).message || "")
+      : String(error || "");
+  const conhecida = MENSAGENS_BACKUP_CONHECIDAS.find((item) => message.includes(item));
+  if (conhecida) return conhecida;
+  if (/failed to fetch|networkerror|conexão instável/i.test(message)) {
+    return "Conexão instável. A cópia de segurança não foi criada e nenhuma alteração foi salva. Tente novamente.";
+  }
+  return "Não foi possível criar a cópia de segurança. Nenhuma alteração foi salva. Tente novamente.";
+}
 
 /**
  * Saves a snapshot of the current oficio state before making changes.
- * This enables any operator to undo/restore previous versions.
+ * The database reads the real row and checks the caller's permission, so
+ * operators can back up their own documents without reading backup history.
  */
-export async function saveBackupBeforeEdit(oficioId: string): Promise<void> {
+export async function saveBackupBeforeEdit(oficioId: string): Promise<BackupResult> {
   try {
-    // Fetch current state from DB
-    const { data, error } = await supabase
-      .from("oficios")
-      .select("*")
-      .eq("id", oficioId)
-      .single();
-
-    if (error || !data) return;
-
-    // Don't backup if deleted
-    if (data.deleted_at) return;
-
-    // Check if we already have a backup within the last 5 minutes to avoid spam
-    const fiveMinAgo = new Date(Date.now() - 5 * 60 * 1000).toISOString();
-    const { data: recent } = await supabase
-      .from("oficios_backup")
-      .select("id")
-      .eq("oficio_id", oficioId)
-      .gte("backup_em", fiveMinAgo)
-      .limit(1);
-
-    if (recent && recent.length > 0) return; // Already have a recent backup
-
-    await supabase.from("oficios_backup").insert({
-      oficio_id: oficioId,
-      dados: data as any,
+    const { data, error } = await supabase.rpc("registrar_backup_oficio", {
+      p_oficio_id: oficioId,
     });
-  } catch {
-    // Silent fail — backup is best-effort
+    if (error) throw error;
+    const status = (data as { status?: string } | null)?.status;
+    return status === "recent" ? "recent" : "saved";
+  } catch (error) {
+    reportError(error, { contexto: "backup_oficio", oficioId });
+    throw new Error(mensagemErroBackup(error));
   }
 }
 
