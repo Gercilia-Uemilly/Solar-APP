@@ -57,6 +57,8 @@ Conventional Commits: `fix: ...`, `feat: ...`, `chore: ...`, `docs: ...`,
 
 - Keep document-generation provider calls in an isolated server-side adapter so switching its billing cannot affect other AI features or protected integrations.
 
+- Ofício backups are created through `registrar_backup_oficio`; browser code must not insert snapshots directly, because the function preserves author/admin permissions and prevents silent backup loss.
+
 - File uploads use scoped `data-file-upload` containers and the shared transfer hook, routing paste/drop through existing input handlers to avoid duplicate uploads and preserve validation.
 
 - Stack: React 18 + Vite + TypeScript + Tailwind + shadcn/ui. Backend: Lovable Cloud (Supabase).

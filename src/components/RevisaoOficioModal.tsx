@@ -24,8 +24,8 @@ interface Props {
   resultado: RevisaoResult | null;
   loading: boolean;
   error?: boolean;
-  onCorrigirCampo?: (campo: string, correcao: string) => void;
-  onCorrigirTudo?: () => void;
+  onCorrigirCampo?: (campo: string, correcao: string) => void | boolean | Promise<void | boolean>;
+  onCorrigirTudo?: () => void | boolean | Promise<void | boolean>;
   onExportarMesmoAssim?: () => void;
 }
 
@@ -75,13 +75,15 @@ export default function RevisaoOficioModal({
   const camposComErro = new Set(resultado?.erros?.map(e => e.campo) || []);
   const temErros = resultado?.erros && resultado.erros.length > 0;
 
-  const handleApplyFix = (erro: RevisaoErro, index: number) => {
-    onCorrigirCampo?.(erro.campo, erro.correcao);
+  const handleApplyFix = async (erro: RevisaoErro, index: number) => {
+    const resultado = await onCorrigirCampo?.(erro.campo, erro.correcao);
+    if (resultado === false) return;
     setAppliedFixes(prev => new Set(prev).add(`${erro.campo}-${index}`));
   };
 
-  const handleApplyAll = () => {
-    onCorrigirTudo?.();
+  const handleApplyAll = async () => {
+    const aplicado = await onCorrigirTudo?.();
+    if (aplicado === false) return;
     const allKeys = resultado?.erros?.map((e, i) => `${e.campo}-${i}`) || [];
     setAppliedFixes(new Set(allKeys));
   };

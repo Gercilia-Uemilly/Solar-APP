@@ -2818,6 +2818,7 @@ export type Database = {
         }
         Returns: string
       }
+      registrar_backup_oficio: { Args: { p_oficio_id: string }; Returns: Json }
       reservar_proximo_numero: {
         Args: {
           p_ano: number
