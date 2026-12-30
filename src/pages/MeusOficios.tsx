@@ -23,6 +23,7 @@ import type { FormatOptions } from "@/components/PreviewFormatToolbar";
 import { exportToWord, exportToPDF, exportToCSV, buildWordBlobForExport, buildMergedPdfBlob, buildFileName, fetchSavedImages } from "@/lib/exportOficio";
 import { type OficioRow, getVocativo, cleanNumero } from "@/lib/oficioUtils";
 import { separarPorAba } from "@/lib/oficioTabs";
+import { paginaEfetiva } from "@/lib/paginacaoLista";
 import RevisaoOficioModal from "@/components/RevisaoOficioModal";
 import { useRevisaoOficio } from "@/hooks/useRevisaoOficio";
 import VersionHistoryDialog from "@/components/VersionHistoryDialog";
@@ -807,6 +808,13 @@ export default function MeusOficios() {
   const [currentPage, setCurrentPage] = useState(1);
   const ITEMS_PER_PAGE = 50;
 
+  // Busca, filtro e ordenação mudam o tamanho da lista. Sem voltar à página 1,
+  // a tela ficaria numa página que não existe mais e mostraria "nenhum resultado"
+  // mesmo com o ofício encontrado.
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [search, filtroStatus, filtroOperador, filtroAssunto, dateFrom, dateTo, sortMode]);
+
   const handleAbaChange = (aba: "rascunhos" | "finalizados") => {
     setAbaAtiva(aba);
     setCurrentPage(1);
@@ -841,7 +849,8 @@ export default function MeusOficios() {
   }, [listaBase, sortMode]);
 
   const totalPages = Math.max(1, Math.ceil(listaCompleta.length / ITEMS_PER_PAGE));
-  const listaExibida = listaCompleta.slice((currentPage - 1) * ITEMS_PER_PAGE, currentPage * ITEMS_PER_PAGE);
+  const paginaExibida = paginaEfetiva(currentPage, totalPages);
+  const listaExibida = listaCompleta.slice((paginaExibida - 1) * ITEMS_PER_PAGE, paginaExibida * ITEMS_PER_PAGE);
 
   return (
     <div className="space-y-6">
@@ -1210,14 +1219,14 @@ export default function MeusOficios() {
           {listaCompleta.length === 0
             ? "Nenhum ofício"
             : totalPages > 1
-              ? `Mostrando ${((currentPage - 1) * ITEMS_PER_PAGE) + 1}–${Math.min(currentPage * ITEMS_PER_PAGE, listaCompleta.length)} de ${listaCompleta.length} ofício(s)`
+              ? `Mostrando ${((paginaExibida - 1) * ITEMS_PER_PAGE) + 1}–${Math.min(paginaExibida * ITEMS_PER_PAGE, listaCompleta.length)} de ${listaCompleta.length} ofício(s)`
               : `${listaCompleta.length} ofício(s)`}
         </p>
         {totalPages > 1 && (
           <div className="flex items-center gap-1">
-            <Button variant="outline" size="sm" disabled={currentPage <= 1} onClick={() => setCurrentPage(p => p - 1)}>← Anterior</Button>
-            <span className="text-sm text-muted-foreground px-2">Pág. {currentPage}/{totalPages}</span>
-            <Button variant="outline" size="sm" disabled={currentPage >= totalPages} onClick={() => setCurrentPage(p => p + 1)}>Próxima →</Button>
+            <Button variant="outline" size="sm" disabled={paginaExibida <= 1} onClick={() => setCurrentPage(p => p - 1)}>← Anterior</Button>
+            <span className="text-sm text-muted-foreground px-2">Pág. {paginaExibida}/{totalPages}</span>
+            <Button variant="outline" size="sm" disabled={paginaExibida >= totalPages} onClick={() => setCurrentPage(p => p + 1)}>Próxima →</Button>
           </div>
         )}
       </div>
