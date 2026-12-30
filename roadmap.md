@@ -48,3 +48,8 @@
 - [x] Impedir registros técnicos/horários internos no corpo e revisar coerência formal.
 - [x] Preservar paridade e validar integridade da exportação ao Google Drive sem mudar o layout.
 - [x] Criar/rodar testes de regressão (71/71 passando), publicar as 4 funções e validar casos ao vivo (upload real ao Google Drive fica dependente de teste com conta Google conectada).
+
+## Restauração do ofício 2548/2026 (30/12/2026)
+- [x] Recuperar o 2548/2026 do PDF enviado: texto, assunto, destinatário e data 10/12/2026 preservados, Loanne como operadora, status Impresso.
+- [x] Limpar a origem padrão "WhatsApp Gabinete" e a marca "aguardando" que o gatilho automático colocou ao salvar; nenhum ofício foi enviado ao WhatsApp.
+- [x] Conferir na tela: busca por "2548" em Todos os Ofícios mostra o documento restaurado.
